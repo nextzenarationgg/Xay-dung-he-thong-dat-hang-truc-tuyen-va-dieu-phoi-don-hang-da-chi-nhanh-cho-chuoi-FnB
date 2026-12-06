@@ -45,6 +45,27 @@ function syncSavedAddresses(payload){
   S.defAddr=defaultRow?'db-'+defaultRow.id:(S.saved[0]||null);
   if(S.saved.indexOf(S.addr)<0)S.addr=S.defAddr||'A1';
 }
+S.nearBranches=[];S.nearForAddress=null;S.nearLoading=false;S.nearError=false;
+function nearbyRequestKey(key){
+  var address=ADDR[key];
+  return address&&address.lat!=null&&address.lng!=null?key+'|'+address.lat+'|'+address.lng:null;
+}
+function loadNearbyBranches(key,rerender){
+  var address=ADDR[key],requestKey=nearbyRequestKey(key);
+  if(!requestKey||!address)return Promise.resolve();
+  if(S.nearForAddress===requestKey&&!S.nearError)return Promise.resolve();
+  S.nearForAddress=requestKey;S.nearBranches=[];S.nearLoading=true;S.nearError=false;
+  var url='/api/customer/nearby-branches/?lat='+encodeURIComponent(address.lat)+'&lng='+encodeURIComponent(address.lng);
+  return apiRequest(url,'GET').then(function(payload){
+    if(S.nearForAddress!==requestKey)return;
+    S.nearBranches=Array.isArray(payload.branches)?payload.branches:[];S.nearLoading=false;
+    if(rerender&&S.key==='home')render();
+  }).catch(function(){
+    if(S.nearForAddress!==requestKey)return;
+    S.nearLoading=false;S.nearError=true;
+    if(rerender&&S.key==='home')render();
+  });
+}
 
 var cartQueue=Promise.resolve();
 function cartRequest(url,method,data){
@@ -59,7 +80,9 @@ function syncCart(payload){
   S.inote={};
   payload.items.forEach(function(item){if(item.note)S.inote[item.product_code]=item.note});
 }
+var homeCatalog=[];
 function applyCatalog(products){
+  homeCatalog=products.filter(function(product){return !!DM[product.code]});
   products.forEach(function(product){
     var dish=DM[product.code];
     if(dish){
@@ -112,44 +135,40 @@ ACT.rm=function(d){
   cartRequest('/api/cart/items/'+encodeURIComponent(d.id)+'/','DELETE').then(function(payload){syncCart(payload);render()}).catch(reportApiError);
 };
 ACT.dish=function(d){go('dish',d.id)};
-INP.addr=function(v){S.addr=v;render()};
+INP.addr=function(v){S.addr=v;loadNearbyBranches(v,true);render()};
+ACT.reloadNearby=function(){loadNearbyBranches(S.addr,true)};
 
 /* ================= CUSTOMER: HOME ================= */
 V.home={dj:['/','customer/home.html','HomeView.as_view()'],html:function(){
-  var items=S.cart.length?S.cart:[['d1',1]];
-  var activeAddress=ADDR[S.addr]||ADDR.A1;
-  var res=evalBranches(items,ADDR[S.addr]?S.addr:'A1');
-  var near=BR.map(function(b){return {b:b,d:activeAddress.d[b.id]}}).sort(function(a,b){return a.d-b.d});
   var ring='<svg class="ring" viewBox="0 0 200 200" aria-hidden="true"><defs><path id="rp" d="M100 100m-90 0a90 90 0 1 1 180 0a90 90 0 1 1-180 0"/></defs><text><textPath href="#rp" textLength="556" lengthAdjust="spacing">MIÊU QUÁN · ĐÚNG BẾP · ĐÚNG GIỜ · ĐIỀU PHỐI THÔNG MINH · HÀ NỘI ·</textPath></text></svg>';
-  var hero='<section class="hero"><div><div class="cap" style="margin-bottom:18px">Chuỗi bếp Hà Nội · 5 chi nhánh · Thứ Hai 12.10.2026</div>'+
+  var hero='<section class="hero"><div><div class="cap" style="margin-bottom:18px">Miêu Quán · Hà Nội</div>'+
    '<h1 class="hero-h"><span class="l1">Miêu Quán <b>–</b></span>Điều phối <span class="it u">thông minh,</span> đúng bếp phù hợp</h1>'+
    '<p class="lead" style="margin:22px 0 26px">Mỗi đơn được kiểm tra vùng giao, món còn hàng, tải bếp và thời gian chuẩn bị trong vài giây, rồi giao cho bếp phù hợp nhất với địa chỉ của bạn.</p>'+
-   '<form class="searchbar" data-form="hsearch" role="search"><input id="hq" type="search" placeholder="Tìm cơm thố, nem nướng, mỳ cay, bún đậu…" aria-label="Tìm món"><button class="btn terra" type="submit" data-act="hsearch">Tìm món<span>&nbsp;→</span></button></form>'+
-   '<div class="row" style="margin-top:16px">'+['Cơm thố','Nem nướng','Mỳ cay','Bún đậu'].map(function(t){return '<button class="chip" data-act="hchip" data-q="'+t+'">'+t+'</button>'}).join('')+'</div></div>'+
+   '<form class="searchbar" data-form="hsearch" role="search"><input id="hq" type="search" placeholder="Tìm món ăn..." aria-label="Tìm món"><button class="btn terra" type="submit" data-act="hsearch">Tìm món<span>&nbsp;→</span></button></form>'+
+   '</div>'+
    '<div class="emb"><div class="disc"></div><div class="cat">'+cat()+'</div>'+ring+'<div class="stamp">Điều phối<br>đơn hàng siêu tốc</div></div></section>';
-  var cats='<section class="sec"><div class="sech"><h2 class="h2">Chọn theo <span class="it">khẩu vị</span></h2><hr class="foil"></div><div class="catstrip">'+CATS.map(function(c){var first=D.filter(function(d){return d.c===c[0]})[0];return '<button data-act="hcat" data-c="'+c[0]+'"><div class="art">'+art(first.id)+'</div><div class="cl"><b>'+c[1]+'</b><span class="cap">'+D.filter(function(d){return d.c===c[0]}).length+' món</span></div></button>'}).join('')+'</div></section>';
+  var categoryKeys=[];homeCatalog.forEach(function(product){if(categoryKeys.indexOf(product.category)<0)categoryKeys.push(product.category)});
+  var cats=categoryKeys.length?'<section class="sec"><div class="sech"><h2 class="h2">Chọn theo <span class="it">khẩu vị</span></h2><hr class="foil"></div><div class="catstrip">'+categoryKeys.map(function(key){var products=homeCatalog.filter(function(product){return product.category===key}),first=DM[products[0].code];return '<button data-act="hcat" data-c="'+esc(key)+'"><div class="art">'+art(first.id)+'</div><div class="cl"><b>'+esc(CATN[key]||key)+'</b><span class="cap">'+products.length+' món</span></div></button>'}).join('')+'</div></section>':'';
   var nearH='';
   if(isCustomerAuthenticated()){
     if(S.saved.length){
-      nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="bento"><div class="plate s5"><div class="fld"><label for="addrsel">Giao &#273;&#7871;n</label><select id="addrsel" class="in" data-in="addr">'+S.saved.map(function(k){var a=ADDR[k];return '<option value="'+k+'"'+(S.addr===k?' selected':'')+'>'+esc(a.l)+' &middot; '+esc(a.a)+'</option>'}).join('')+'</select></div><p class="dim" style="margin-top:14px;font-size:13.5px">Kho&#7843;ng c&#225;ch &#432;&#7899;c t&#237;nh t&#7915; v&#7883; tr&#237; &#273;&#7883;a ch&#7881; &#273;&#227; ch&#7885;n. H&#7879; th&#7889;ng v&#7851;n t&#7921; ch&#7885;n b&#7871;p ph&#249; h&#7907;p cho &#273;&#417;n h&#224;ng.</p></div>'+
-       '<div class="plate s7 flat"><div class="brlist">'+near.map(function(x){var b=x.b,p=liveLoad(b)/b.cap,st=!b.open?['&#272;&#243;ng c&#7917;a','mute']:(!b.accepting?['T&#7841;m ng&#432;ng','warn']:(p*100>RULES.maxLoad?['Qu&#225; t&#7843;i','bad']:['&#272;ang m&#7903;','ok']));
-        return '<div class="brl"><div class="km">'+dec(x.d)+'<span class="cap" style="display:block">km</span></div><div style="min-width:0"><b>Mi&#234;u Qu&#225;n '+esc(b.n)+'</b><div class="dim" style="font-size:12.5px">'+esc(b.addr)+'</div><div class="meter '+loadCls(p)+'" style="margin-top:8px;max-width:240px"><i style="width:'+Math.round(p*100)+'%"></i></div></div><div class="tr">'+pill(st[0],st[1])+'<div class="mono dim" style="font-size:11px;margin-top:6px">'+b.hours+'</div></div></div>'}).join('')+'</div></div></div></section>';
+      var requestKey=nearbyRequestKey(S.addr);
+      if(requestKey&&S.nearForAddress!==requestKey&&!S.nearLoading)loadNearbyBranches(S.addr,true);
+      var branchRows=S.nearBranches.map(function(branch){
+        var distance=branch.distance_km==null?'--':dec(branch.distance_km,2);
+        var status=branch.is_accepting_orders?['&#272;ang nh&#7853;n &#273;&#417;n','ok']:['T&#7841;m ng&#432;ng nh&#7853;n &#273;&#417;n','warn'];
+        return '<div class="brl"><div class="km">'+distance+'<span class="cap" style="display:block">km</span></div><div style="min-width:0"><b>'+esc(branch.name)+'</b><div class="dim" style="font-size:12.5px">'+esc(branch.address)+'</div></div><div class="tr">'+pill(status[0],status[1])+'</div></div>';
+      }).join('');
+      var branchContent=S.nearLoading?'<div class="empty">&#272;ang t&#237;nh kho&#7843;ng c&#225;ch...</div>':(S.nearError?'<div class="empty">Kh&#244;ng t&#7843;i &#273;&#432;&#7907;c danh s&#225;ch chi nh&#225;nh. <button class="btn sm ghost" data-act="reloadNearby">Th&#7917; l&#7841;i</button></div>':(branchRows||'<div class="empty">Ch&#432;a c&#243; chi nh&#225;nh &#273;ang ho&#7841;t &#273;&#7897;ng.</div>'));
+      nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="bento"><div class="plate s5"><div class="fld"><label for="addrsel">Giao &#273;&#7871;n</label><select id="addrsel" class="in" data-in="addr">'+S.saved.map(function(k){var a=ADDR[k];return '<option value="'+k+'"'+(S.addr===k?' selected':'')+'>'+esc(a.l)+' &middot; '+esc(a.a)+'</option>'}).join('')+'</select></div><p class="dim" style="margin-top:14px;font-size:13.5px">Kho&#7843;ng c&#225;ch &#273;&#432;&#7901;ng chim bay t&#237;nh t&#7915; t&#7885;a &#273;&#7897; &#273;&#7883;a ch&#7881; v&#224; chi nh&#225;nh; h&#7879; th&#7889;ng &#273;i&#7873;u ph&#7889;i &#273;&#417;n h&#224;ng c&#361;ng d&#249;ng c&#225;ch t&#237;nh n&#224;y.</p></div><div class="plate s7 flat"><div class="brlist">'+branchContent+'</div></div></div></section>';
     }else{
       nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="plate"><p class="dim">L&#432;u &#273;&#7883;a ch&#7881; giao h&#224;ng &#273;&#7875; xem c&#225;c chi nh&#225;nh g&#7847;n b&#7841;n.</p><button class="btn terra sm" data-act="manageAddresses">Th&#234;m &#273;&#7883;a ch&#7881;</button></div></section>';
     }
   }
-  var feat='<section class="sec"><div class="sech"><h2 class="h2">Món <span class="it">nên thử</span></h2><hr class="foil"><button class="btn ghost sm" data-act="go" data-k="menu">Xem toàn bộ thực đơn →</button></div><div class="feat"><div class="big">'+dishCard(DM.d1)+'</div>'+['d3','d4','d6','d12'].map(function(i){return '<div>'+dishCard(DM[i])+'</div>'}).join('')+'</div></section>';
-  var how='<section class="sec"><div class="sech"><h2 class="h2">Cách Miêu Quán <span class="it">chọn bếp</span></h2><hr class="foil"></div><div class="steps4">'+
-   '<div><div class="num">1</div><h3 class="h3" style="margin:10px 0 6px">Lọc điều kiện</h3><p class="dim" style="font-size:13.5px">Chi nhánh phải đang mở, nằm trong vùng giao, đủ món bạn chọn và chưa quá tải.</p></div>'+
-   '<div><div class="num">2</div><h3 class="h3" style="margin:10px 0 6px">Chấm điểm</h3><p class="dim" style="font-size:13.5px">Khoảng cách '+RULES.wd+', tải bếp '+RULES.wl+', thời gian chuẩn bị '+RULES.wp+'. Trọng số do quản trị chỉnh.</p></div>'+
-   '<div><div class="num">3</div><h3 class="h3" style="margin:10px 0 6px">Chọn điểm cao nhất</h3><p class="dim" style="font-size:13.5px">Đơn được giao cho bếp xếp hạng đầu. Hòa điểm thì chọn bếp gần hơn.</p></div>'+
-   '<div><div class="num">4</div><h3 class="h3" style="margin:10px 0 6px">Theo dõi</h3><p class="dim" style="font-size:13.5px">Bạn thấy bếp được chọn, thời gian chuẩn bị và từng bước giao hàng.</p></div></div>'+
-   '<div class="plate" style="margin-top:22px"><div class="row" style="margin-bottom:12px"><div class="grow"><div class="cap">Mô phỏng điều kiện chi nhánh</div><b>'+esc(itemsText(items))+'</b> <span class="dim">· giao tới '+esc(ADDR[S.addr].l)+'</span><div class="mono dim" style="font-size:11.5px;margin-top:4px">Bản xem trước này chưa tham gia xử lý đơn hàng.</div></div><button class="btn sm" data-act="go" data-k="menu">Đổi món</button></div>'+gateMatrix(res)+'</div></section>';
-  var foot='<footer class="foot"><span class="mono">MIÊU QUÁN · Hà Nội</span><span>Hotline 1900 5555 05</span><span>Dữ liệu và thanh toán trong bản mẫu này là mô phỏng.</span></footer>';
-  return hero+cats+nearH+feat+how+foot;
+  return hero+cats+nearH;
+
 }};
 ACT.hsearch=function(){var i=$('#hq');S.q=i?i.value:'';S.cat='all';go('menu')};
-ACT.hchip=function(d){S.q=d.q;S.cat='all';go('menu')};
 ACT.hcat=function(d){S.cat=d.c;S.q='';go('menu')};
 document.addEventListener('submit',function(e){var f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();var n=f.dataset.form;if(n==='hsearch')ACT.hsearch()});
 

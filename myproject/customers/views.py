@@ -6,7 +6,8 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods
 
-from orders.services.dispatch import is_valid_vn_coords
+from branches.models import Branch
+from orders.services.dispatch import haversine_km, is_valid_vn_coords
 from orders.views import customer_api
 
 from .models import CustomerAddress
@@ -113,3 +114,55 @@ def customer_address_detail(request, address_id):
                 next_address.is_default = True
                 next_address.save(update_fields=["is_default"])
     return JsonResponse({"addresses": _address_list(request.user)})
+
+
+@customer_api
+@require_http_methods(["GET"])
+def customer_nearby_branches(request):
+    try:
+        latitude = float(request.GET.get("lat", ""))
+        longitude = float(request.GET.get("lng", ""))
+    except (TypeError, ValueError):
+        return JsonResponse(
+            {"error": "Thiếu tọa độ địa chỉ cần tính khoảng cách."},
+            status=400,
+        )
+    if not is_valid_vn_coords(latitude, longitude):
+        return JsonResponse({"error": "Tọa độ địa chỉ không hợp lệ."}, status=400)
+
+    branches = []
+    for branch in Branch.objects.filter(is_active=True).order_by("id"):
+        has_coordinates = (
+            branch.latitude is not None
+            and branch.longitude is not None
+            and is_valid_vn_coords(float(branch.latitude), float(branch.longitude))
+        )
+        distance = None
+        if has_coordinates:
+            distance = round(
+                haversine_km(
+                    latitude,
+                    longitude,
+                    float(branch.latitude),
+                    float(branch.longitude),
+                ),
+                3,
+            )
+        branches.append(
+            {
+                "id": branch.id,
+                "name": branch.name,
+                "address": branch.address,
+                "latitude": float(branch.latitude) if has_coordinates else None,
+                "longitude": float(branch.longitude) if has_coordinates else None,
+                "distance_km": distance,
+                "is_accepting_orders": branch.is_accepting_orders,
+            }
+        )
+    branches.sort(
+        key=lambda branch: (
+            branch["distance_km"] is None,
+            branch["distance_km"] if branch["distance_km"] is not None else float("inf"),
+        )
+    )
+    return JsonResponse({"branches": branches, "distance_method": "haversine"})

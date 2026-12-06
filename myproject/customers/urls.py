@@ -33,6 +33,11 @@ urlpatterns = [
         customer_views.customer_address_detail,
         name="customer_address_detail",
     ),
+    path(
+        "api/customer/nearby-branches/",
+        customer_views.customer_nearby_branches,
+        name="customer_nearby_branches",
+    ),
     path("api/orders/<str:code>/", order_views.order_detail, name="order_detail"),
     path('api/admin/products/create/', admin_product_create, name='admin_product_create'),
     path("api/branch/orders/", order_views.branch_order_list, name="branch_order_list"),
