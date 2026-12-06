@@ -94,6 +94,11 @@ function applyCatalog(products){
     }
   });
 }
+function homeDishCard(product){
+  var dish=DM[product.code],image=productImageSrc(dish.image_url);
+  var artHtml=image?'<img src="'+image+'" style="width:100%;height:100%;object-fit:cover">':art(dish.id);
+  return '<article class="dish" data-act="dish" data-id="'+dish.id+'" tabindex="0"><div class="art">'+artHtml+'</div><div class="db"><div class="dn">'+esc(dish.n)+'</div><div class="ds">'+esc(dish.sub)+'</div><div class="dr"><span class="price">'+money(dish.p)+'</span><button class="btn sm" data-act="add" data-id="'+dish.id+'">+ Thêm</button></div></div></article>';
+}
 function reportApiError(error){toast(error.message||'Không thể kết nối máy chủ. Vui lòng thử lại.')}
 function submitSePayCheckout(checkout){
   if(!checkout||!checkout.action||!checkout.fields)throw new Error('Không nhận được dữ liệu thanh toán QR.');
@@ -165,7 +170,16 @@ V.home={dj:['/','customer/home.html','HomeView.as_view()'],html:function(){
       nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="plate"><p class="dim">L&#432;u &#273;&#7883;a ch&#7881; giao h&#224;ng &#273;&#7875; xem c&#225;c chi nh&#225;nh g&#7847;n b&#7841;n.</p><button class="btn terra sm" data-act="manageAddresses">Th&#234;m &#273;&#7883;a ch&#7881;</button></div></section>';
     }
   }
-  return hero+cats+nearH;
+  var featuredCodes=['d1','d2','d3','d4','d6','d12'];
+  var featuredProducts=featuredCodes.map(function(code){return homeCatalog.filter(function(product){return product.code===code})[0]}).filter(Boolean);
+  var featured='';
+  if(featuredProducts.length){
+    var featuredCards=featuredProducts.length===6
+      ?'<div class="feat"><div class="left-stack">'+featuredProducts.slice(0,2).map(homeDishCard).join('')+'</div><div class="right-grid">'+featuredProducts.slice(2).map(homeDishCard).join('')+'</div></div>'
+      :'<div class="dgrid">'+featuredProducts.map(homeDishCard).join('')+'</div>';
+    featured='<section class="sec"><div class="sech"><h2 class="h2">M&#243;n <span class="it">ti&#234;u bi&#7875;u</span></h2><hr class="foil"><button class="btn ghost sm" data-act="go" data-k="menu">Xem to&#224;n b&#7897; th&#7921;c &#273;&#417;n</button></div>'+featuredCards+'</section>';
+  }
+  return hero+cats+nearH+featured;
 
 }};
 ACT.hsearch=function(){var i=$('#hq');S.q=i?i.value:'';S.cat='all';go('menu')};
