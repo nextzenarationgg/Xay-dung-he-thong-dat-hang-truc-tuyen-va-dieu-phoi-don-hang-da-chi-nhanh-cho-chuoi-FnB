@@ -37,11 +37,11 @@ var D=[
 D.forEach(function(d){d.global=true});
 var DM={};D.forEach(function(d){DM[d.id]=d});
 var BR=[
- {id:'CN01',n:'Cầu Giấy',addr:'Số 58 Quốc lộ 5, Quận Cầu Giấy, Hà Nội',lat:20.9122,lng:106.3715,x:130,y:250,open:true,accepting:true,radius:6.5,cap:14,base:4,prep:12,hours:'08:00 – 22:30',mgr:'Nguyễn Thị Hằng',tel:'0220 3555 101',staff:11},
- {id:'CN02',n:'Ba Đình',addr:'Số 25 Nguyễn Lương Bằng, Quận Ba Đình, Hà Nội',lat:20.9389,lng:106.3302,x:290,y:170,open:true,accepting:true,radius:6,cap:12,base:6,prep:11,hours:'08:00 – 22:00',mgr:'Phạm Văn Đức',tel:'0220 3555 102',staff:9},
- {id:'CN03',n:'Từ Liêm',addr:'Số 112 Lê Thanh Nghị, Quận Từ Liêm, Hà Nội',lat:20.9261,lng:106.3097,x:385,y:235,open:true,accepting:true,radius:6,cap:12,base:9,prep:13,hours:'09:00 – 22:00',mgr:'Lê Thu Trang',tel:'0220 3555 103',staff:10},
- {id:'CN04',n:'Đống Đa',addr:'Số 14 Nguyễn Thị Duệ, Quận Đống Đa, Hà Nội',lat:20.9547,lng:106.3188,x:470,y:120,open:true,accepting:true,radius:7.5,cap:10,base:4,prep:14,hours:'08:30 – 21:30',mgr:'Đỗ Quang Huy',tel:'0220 3555 104',staff:7},
- {id:'CN05',n:'Thanh Xuân',addr:'Số 203 Điện Biên Phủ, Quận Thanh Xuân, Hà Nội',lat:20.9338,lng:106.3405,x:300,y:335,open:true,accepting:true,radius:7,cap:10,base:3,prep:10,hours:'08:00 – 22:00',mgr:'Vũ Minh Châu',tel:'0220 3555 105',staff:6}
+ {id:'CN01',n:'Cầu Giấy',addr:'Số 58 Quốc lộ 5, Quận Cầu Giấy, Hà Nội',lat:21.0313,lng:105.7988,x:130,y:250,open:true,accepting:true,radius:6.5,cap:14,base:4,prep:12,hours:'08:00 – 22:30',mgr:'Nguyễn Thị Hằng',tel:'0220 3555 101',staff:11},
+ {id:'CN02',n:'Ba Đình',addr:'Số 25 Nguyễn Lương Bằng, Quận Ba Đình, Hà Nội',lat:21.0345,lng:105.8142,x:290,y:170,open:true,accepting:true,radius:6,cap:12,base:6,prep:11,hours:'08:00 – 22:00',mgr:'Phạm Văn Đức',tel:'0220 3555 102',staff:9},
+ {id:'CN03',n:'Từ Liêm',addr:'Số 112 Lê Thanh Nghị, Quận Từ Liêm, Hà Nội',lat:21.072944,lng:105.761829,x:385,y:235,open:true,accepting:true,radius:6,cap:12,base:9,prep:13,hours:'09:00 – 22:00',mgr:'Lê Thu Trang',tel:'0220 3555 103',staff:10},
+ {id:'CN04',n:'Đống Đa',addr:'Số 14 Nguyễn Thị Duệ, Quận Đống Đa, Hà Nội',lat:21.013984,lng:105.820093,x:470,y:120,open:true,accepting:true,radius:7.5,cap:10,base:4,prep:14,hours:'08:30 – 21:30',mgr:'Đỗ Quang Huy',tel:'0220 3555 104',staff:7},
+ {id:'CN05',n:'Thanh Xuân',addr:'Số 203 Điện Biên Phủ, Quận Thanh Xuân, Hà Nội',lat:20.994995,lng:105.816987,x:300,y:335,open:true,accepting:true,radius:7,cap:10,base:3,prep:10,hours:'08:00 – 22:00',mgr:'Vũ Minh Châu',tel:'0220 3555 105',staff:6}
 ];
 var BM={};BR.forEach(function(b){BM[b.id]=b});
 var ADDR={
@@ -80,7 +80,7 @@ var S={key:PAGE_HOME,par:null,dev:false,cart:[],voucher:null,maxP:0,sort:'pop',a
  reviews:[
   {no:'MQ-261009-0376',dish:'Cơm thố xá xíu',star:5,text:'Cơm nóng, xá xíu mềm, giao nhanh hơn dự kiến.',date:'09.10.2026'},
   {no:'MQ-261005-0128',dish:'Mỳ cay hải sản',star:4,text:'Cay đúng cấp 3, mực hơi ít nhưng nước dùng ngon.',date:'05.10.2026'}],
- rv:{star:5,text:'',no:''},saved:['A1','A2','A5'],defAddr:'A1'};
+ rv:{star:5,text:'',no:''},saved:[],defAddr:null};
 
 /* ================= ENGINE ================= */
 function isAv(bid,did){return DM[did].global&&AV[bid][did]!=='off'}

@@ -27,6 +27,25 @@ function apiRequest(url,method,data){
   });
 }
 
+function haversineKm(lat1,lng1,lat2,lng2){
+  var rad=Math.PI/180, dLat=(lat2-lat1)*rad, dLng=(lng2-lng1)*rad;
+  var a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*rad)*Math.cos(lat2*rad)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  return 6371*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function syncSavedAddresses(payload){
+  Object.keys(ADDR).filter(function(key){return key.indexOf('db-')===0}).forEach(function(key){delete ADDR[key]});
+  var rows=payload&&Array.isArray(payload.addresses)?payload.addresses:[];
+  S.saved=rows.map(function(item){
+    var key='db-'+item.id,lat=Number(item.latitude),lng=Number(item.longitude),distances={};
+    BR.forEach(function(branch){distances[branch.id]=Math.round(haversineKm(lat,lng,branch.lat,branch.lng)*10)/10});
+    ADDR[key]={id:item.id,l:item.label,a:item.address,lat:lat,lng:lng,pt:[0,0],d:distances};
+    return key;
+  });
+  var defaultRow=rows.filter(function(item){return item.is_default})[0];
+  S.defAddr=defaultRow?'db-'+defaultRow.id:(S.saved[0]||null);
+  if(S.saved.indexOf(S.addr)<0)S.addr=S.defAddr||'A1';
+}
+
 var cartQueue=Promise.resolve();
 function cartRequest(url,method,data){
   var operation=cartQueue.then(function(){return apiRequest(url,method,data)});
@@ -98,8 +117,9 @@ INP.addr=function(v){S.addr=v;render()};
 /* ================= CUSTOMER: HOME ================= */
 V.home={dj:['/','customer/home.html','HomeView.as_view()'],html:function(){
   var items=S.cart.length?S.cart:[['d1',1]];
-  var res=evalBranches(items,S.addr),win=res.filter(function(r){return r.ok})[0];
-  var near=BR.map(function(b){return {b:b,d:ADDR[S.addr].d[b.id]}}).sort(function(a,b){return a.d-b.d});
+  var activeAddress=ADDR[S.addr]||ADDR.A1;
+  var res=evalBranches(items,ADDR[S.addr]?S.addr:'A1');
+  var near=BR.map(function(b){return {b:b,d:activeAddress.d[b.id]}}).sort(function(a,b){return a.d-b.d});
   var ring='<svg class="ring" viewBox="0 0 200 200" aria-hidden="true"><defs><path id="rp" d="M100 100m-90 0a90 90 0 1 1 180 0a90 90 0 1 1-180 0"/></defs><text><textPath href="#rp" textLength="556" lengthAdjust="spacing">MIÊU QUÁN · ĐÚNG BẾP · ĐÚNG GIỜ · ĐIỀU PHỐI THÔNG MINH · HÀ NỘI ·</textPath></text></svg>';
   var hero='<section class="hero"><div><div class="cap" style="margin-bottom:18px">Chuỗi bếp Hà Nội · 5 chi nhánh · Thứ Hai 12.10.2026</div>'+
    '<h1 class="hero-h"><span class="l1">Miêu Quán <b>–</b></span>Điều phối <span class="it u">thông minh,</span> đúng bếp phù hợp</h1>'+
@@ -108,9 +128,16 @@ V.home={dj:['/','customer/home.html','HomeView.as_view()'],html:function(){
    '<div class="row" style="margin-top:16px">'+['Cơm thố','Nem nướng','Mỳ cay','Bún đậu'].map(function(t){return '<button class="chip" data-act="hchip" data-q="'+t+'">'+t+'</button>'}).join('')+'</div></div>'+
    '<div class="emb"><div class="disc"></div><div class="cat">'+cat()+'</div>'+ring+'<div class="stamp">Điều phối<br>đơn hàng siêu tốc</div></div></section>';
   var cats='<section class="sec"><div class="sech"><h2 class="h2">Chọn theo <span class="it">khẩu vị</span></h2><hr class="foil"></div><div class="catstrip">'+CATS.map(function(c){var first=D.filter(function(d){return d.c===c[0]})[0];return '<button data-act="hcat" data-c="'+c[0]+'"><div class="art">'+art(first.id)+'</div><div class="cl"><b>'+c[1]+'</b><span class="cap">'+D.filter(function(d){return d.c===c[0]}).length+' món</span></div></button>'}).join('')+'</div></section>';
-  var nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nhánh <span class="it">gần bạn</span></h2><hr class="foil"></div><div class="bento"><div class="plate s5"><div class="fld"><label for="addrsel">Giao đến</label><select id="addrsel" class="in" data-in="addr">'+Object.keys(ADDR).map(function(k){return '<option value="'+k+'"'+(S.addr===k?' selected':'')+'>'+ADDR[k].l+' · '+ADDR[k].a+'</option>'}).join('')+'</select></div><p class="dim" style="margin-top:14px;font-size:13.5px">Khoảng cách tính theo đường đi từ chi nhánh đến địa chỉ giao. Hệ thống vẫn tự chọn bếp, danh sách này giúp bạn biết bếp nào đang gần.</p></div>'+
-   '<div class="plate s7 flat"><div class="brlist">'+near.map(function(x){var b=x.b,p=liveLoad(b)/b.cap,st=!b.open?['Đóng cửa','mute']:(!b.accepting?['Tạm ngưng','warn']:(p*100>RULES.maxLoad?['Quá tải','bad']:['Đang mở','ok']));
-    return '<div class="brl"><div class="km">'+dec(x.d)+'<span class="cap" style="display:block">km</span></div><div style="min-width:0"><b>Miêu Quán '+esc(b.n)+'</b><div class="dim" style="font-size:12.5px">'+esc(b.addr)+'</div><div class="meter '+loadCls(p)+'" style="margin-top:8px;max-width:240px"><i style="width:'+Math.round(p*100)+'%"></i></div></div><div class="tr">'+pill(st[0],st[1])+'<div class="mono dim" style="font-size:11px;margin-top:6px">'+b.hours+'</div></div></div>'}).join('')+'</div></div></div></section>';
+  var nearH='';
+  if(isCustomerAuthenticated()){
+    if(S.saved.length){
+      nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="bento"><div class="plate s5"><div class="fld"><label for="addrsel">Giao &#273;&#7871;n</label><select id="addrsel" class="in" data-in="addr">'+S.saved.map(function(k){var a=ADDR[k];return '<option value="'+k+'"'+(S.addr===k?' selected':'')+'>'+esc(a.l)+' &middot; '+esc(a.a)+'</option>'}).join('')+'</select></div><p class="dim" style="margin-top:14px;font-size:13.5px">Kho&#7843;ng c&#225;ch &#432;&#7899;c t&#237;nh t&#7915; v&#7883; tr&#237; &#273;&#7883;a ch&#7881; &#273;&#227; ch&#7885;n. H&#7879; th&#7889;ng v&#7851;n t&#7921; ch&#7885;n b&#7871;p ph&#249; h&#7907;p cho &#273;&#417;n h&#224;ng.</p></div>'+
+       '<div class="plate s7 flat"><div class="brlist">'+near.map(function(x){var b=x.b,p=liveLoad(b)/b.cap,st=!b.open?['&#272;&#243;ng c&#7917;a','mute']:(!b.accepting?['T&#7841;m ng&#432;ng','warn']:(p*100>RULES.maxLoad?['Qu&#225; t&#7843;i','bad']:['&#272;ang m&#7903;','ok']));
+        return '<div class="brl"><div class="km">'+dec(x.d)+'<span class="cap" style="display:block">km</span></div><div style="min-width:0"><b>Mi&#234;u Qu&#225;n '+esc(b.n)+'</b><div class="dim" style="font-size:12.5px">'+esc(b.addr)+'</div><div class="meter '+loadCls(p)+'" style="margin-top:8px;max-width:240px"><i style="width:'+Math.round(p*100)+'%"></i></div></div><div class="tr">'+pill(st[0],st[1])+'<div class="mono dim" style="font-size:11px;margin-top:6px">'+b.hours+'</div></div></div>'}).join('')+'</div></div></div></section>';
+    }else{
+      nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="plate"><p class="dim">L&#432;u &#273;&#7883;a ch&#7881; giao h&#224;ng &#273;&#7875; xem c&#225;c chi nh&#225;nh g&#7847;n b&#7841;n.</p><button class="btn terra sm" data-act="manageAddresses">Th&#234;m &#273;&#7883;a ch&#7881;</button></div></section>';
+    }
+  }
   var feat='<section class="sec"><div class="sech"><h2 class="h2">Món <span class="it">nên thử</span></h2><hr class="foil"><button class="btn ghost sm" data-act="go" data-k="menu">Xem toàn bộ thực đơn →</button></div><div class="feat"><div class="big">'+dishCard(DM.d1)+'</div>'+['d3','d4','d6','d12'].map(function(i){return '<div>'+dishCard(DM[i])+'</div>'}).join('')+'</div></section>';
   var how='<section class="sec"><div class="sech"><h2 class="h2">Cách Miêu Quán <span class="it">chọn bếp</span></h2><hr class="foil"></div><div class="steps4">'+
    '<div><div class="num">1</div><h3 class="h3" style="margin:10px 0 6px">Lọc điều kiện</h3><p class="dim" style="font-size:13.5px">Chi nhánh phải đang mở, nằm trong vùng giao, đủ món bạn chọn và chưa quá tải.</p></div>'+
@@ -216,6 +243,9 @@ V.checkout={dj:['/dat-hang/','customer/checkout.html','POST /api/orders/'],html:
   if(S.co.address===undefined)S.co.address='';
   if(S.co.searchQuery===undefined)S.co.searchQuery='';
   if(S.co.suggestions===undefined)S.co.suggestions=[];
+  if(!S.co.address&&S.defAddr&&ADDR[S.defAddr]){
+    S.co.address=ADDR[S.defAddr].a;S.co.lat=ADDR[S.defAddr].lat;S.co.lng=ADDR[S.defAddr].lng;S.co.searchQuery=ADDR[S.defAddr].a;
+  }
 
   var pay=[['cod','Tiền mặt','Trả khi nhận hàng'],['qr','Chuyển khoản QR','Mô phỏng, không trừ tiền thật'],['momo','Ví MoMo','Mô phỏng, không trừ tiền thật'],['card','Thẻ ngân hàng','Mô phỏng, không trừ tiền thật']].map(function(p){return '<button class="'+(S.co.pay===p[0]?'on':'')+'" data-act="cpay" data-p2="'+p[0]+'"><b>'+p[1]+'</b><span>'+p[2]+'</span></button>'}).join('');
 
@@ -224,6 +254,7 @@ V.checkout={dj:['/dat-hang/','customer/checkout.html','POST /api/orders/'],html:
   var pay=[['cod','Tiền mặt','Trả khi nhận hàng'],['qr','Chuyển khoản QR','Thanh toán qua cổng SePay'],['momo','Ví MoMo','Chưa tích hợp'],['card','Thẻ ngân hàng','Chưa tích hợp']].map(function(p){return '<button class="'+(S.co.pay===p[0]?'on':'')+'" data-act="cpay" data-p2="'+p[0]+'"><b>'+p[1]+'</b><span>'+p[2]+'</span></button>'}).join('');
   return ph('Xác nhận đơn hàng','Giao tới <span class="it">đâu?</span>')+
   '<div class="two"><section class="col" style="gap:26px">'+
+  (addrs?'<div><div class="cap" style="margin-bottom:10px">&#272;&#7883;a ch&#7881; &#273;&#227; l&#432;u</div><div class="col" style="gap:8px">'+addrs+'</div></div>':'')+
   '<div><div class="cap" style="margin-bottom:10px">Người nhận</div><div class="f2"><div class="fld"><label for="cn">Họ và tên</label><input id="cn" class="in" data-in="co_name" value="'+esc(S.co.name)+'" autocomplete="name"></div><div class="fld"><label for="cp">Số điện thoại</label><input id="cp" class="in" data-in="co_phone" value="'+esc(S.co.phone)+'" inputmode="tel" autocomplete="tel"></div></div></div>'+
 
   '<div><div class="cap" style="margin-bottom:10px">Địa chỉ giao hàng <span style="color:#c0392b">*</span></div>'+
@@ -465,8 +496,10 @@ function _applySuggestion(s){
   render();
 }
 
-function _updateAddressSpan(addr){
+function _updateAddressSpan(addr,selected){
   S.co.address=addr;
+  var searchInput=document.getElementById('addr-search');
+  if(selected){S.co.searchQuery=addr;if(searchInput)searchInput.value=addr}
   var wrapper=document.getElementById('addr-display');
   if(wrapper)wrapper.style.display='block';
   var el=document.getElementById('checkout-address');
@@ -512,7 +545,7 @@ ACT.usemylocation=function(){
       S.co.address = finalAddr;
       S.co.searchQuery = finalAddr;
       
-      _updateAddressSpan(finalAddr);
+      _updateAddressSpan(finalAddr,true);
       if (inputEl) inputEl.value = finalAddr;
       
       toast('Đã chọn vị trí hiện tại');
@@ -520,7 +553,7 @@ ACT.usemylocation=function(){
       var fallbackAddr = 'Vị trí trên bản đồ';
       S.co.address = fallbackAddr;
       S.co.searchQuery = fallbackAddr;
-      _updateAddressSpan(fallbackAddr);
+      _updateAddressSpan(fallbackAddr,true);
       if (inputEl) inputEl.value = fallbackAddr;
     });
   }, function(err){
@@ -670,8 +703,15 @@ V.account={dj:['/tai-khoan/','customer/account.html','AccountView (tabs: ?tab=pr
     body='<div class="bento"><div class="plate s7"><div class="f2"><div class="fld"><label for="pn">Họ và tên</label><input id="pn" class="in" value="'+esc(S.co.name)+'" data-in="co_name"></div><div class="fld"><label for="pp">Số điện thoại</label><input id="pp" class="in" value="'+esc(S.co.phone)+'" data-in="co_phone"></div><div class="fld" style="grid-column:1/-1"><label for="pe">Email</label><input id="pe" class="in" value="'+esc(S.co.email)+'"></div></div><div class="row" style="margin-top:18px;justify-content:space-between"><button class="btn terra" data-act="saveprof">Lưu thay đổi</button><button class="btn terra" type="submit" form="customer-logout-form">Đăng xuất</button></div></div>'+
      '<div class="plate ink s5"><div class="cap">Hạng thành viên</div><div class="num" style="font-size:44px;margin:8px 0">Mèo Bạc</div><p style="opacity:.8;font-size:13.5px">14 đơn đã hoàn thành · 1.280 điểm. Mỗi 1.000đ chi tiêu được 1 điểm.</p></div></div>';
   }else if(S.accTab==='addr'){
-    body='<div class="bento"><div class="s7 col">'+S.saved.map(function(k){var a=ADDR[k];return '<div class="plate"><div class="row"><div class="grow"><b>'+esc(a.l)+'</b> '+(S.defAddr===k?pill('Mặc định','terra'):'')+'<div class="dim" style="font-size:13.5px;margin-top:4px">'+esc(a.a)+'</div></div><div class="acts"><button class="btn sm ghost" data-act="defaddr" data-k2="'+k+'"'+(S.defAddr===k?' disabled':'')+'>Đặt mặc định</button><button class="btn sm ghost" data-act="rmaddr" data-k2="'+k+'"'+(S.defAddr===k?' disabled':'')+'>Xóa</button></div></div></div>'}).join('')+'</div>'+
-     '<div class="plate s5"><div class="cap" style="margin-bottom:12px">Thêm địa chỉ</div><div class="col"><div class="fld"><label for="nl">Tên gọi</label><input id="nl" class="in" placeholder="Ví dụ: Nhà ngoại"></div><div class="fld"><label for="ns">Số nhà, tên đường</label><input id="ns" class="in" placeholder="Ví dụ: Số 5, ngõ 12 Lê Thanh Nghị"></div><div class="fld"><label for="na">Khu vực</label><select id="na" class="in">'+Object.keys(ADDR).slice(0,5).map(function(k){return '<option value="'+k+'">'+esc(ADDR[k].a.split(', ').slice(-2)[0])+'</option>'}).join('')+'</select></div><button class="btn terra" data-act="addaddr">Lưu địa chỉ</button></div></div></div>';
+    if(S.co.address===undefined)S.co.address='';
+    if(S.co.searchQuery===undefined)S.co.searchQuery='';
+    if(S.co.suggestions===undefined)S.co.suggestions=[];
+    var addressRows=S.saved.map(function(k){var a=ADDR[k];return '<div class="plate"><div class="row"><div class="grow"><b>'+esc(a.l)+'</b> '+(S.defAddr===k?pill('M&#7863;c &#273;&#7883;nh','terra'):'')+'<div class="dim" style="font-size:13.5px;margin-top:4px">'+esc(a.a)+'</div></div><div class="acts">'+(S.defAddr===k?'':'<button class="btn sm ghost" data-act="defaddr" data-k2="'+k+'">&#272;&#7863;t m&#7863;c &#273;&#7883;nh</button>')+'<button class="btn sm ghost" data-act="rmaddr" data-k2="'+k+'">X&#243;a</button></div></div></div>'}).join('');
+    body='<div class="bento"><div class="s7 col">'+(addressRows||'<div class="empty">B&#7841;n ch&#432;a l&#432;u &#273;&#7883;a ch&#7881; n&#224;o.</div>')+'</div>'+
+     '<div class="plate s5"><div class="cap" style="margin-bottom:12px">Th&#234;m &#273;&#7883;a ch&#7881;</div><div class="col"><div class="fld"><label for="address-label">T&#234;n g&#7885;i</label><input id="address-label" class="in" placeholder="V&#237; d&#7909;: Nh&#224; ri&#234;ng"></div>'+
+     '<div class="fld"><label for="addr-search">&#272;&#7883;a ch&#7881; giao h&#224;ng</label><div style="position:relative"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#999;pointer-events:none;font-size:15px">&#128269;</span><input id="addr-search" class="in" placeholder="Nh&#7853;p &#273;&#7883;a ch&#7881; &#273;&#7875; t&#236;m" autocomplete="off" style="padding-left:38px" value="'+esc(S.co.searchQuery||'')+'"><span id="addr-search-loading" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11px;color:#999">&#272;ang t&#236;m...</span><div id="addr-suggestions" style="display:none;position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid rgba(0,0,0,.12);border-radius:8px;margin-top:4px;z-index:2000;max-height:340px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,.08)"></div></div></div>'+
+     '<div id="addr-display" style="margin-top:0;padding:10px 12px;background:#f0f9f0;border:1px solid #c8e6c8;border-radius:8px;font-size:13.5px;'+(S.co.address?'':'display:none')+'"><div style="display:flex;align-items:flex-start;gap:8px"><span style="color:#2e7d32;font-size:16px;flex:none">&#10003;</span><div style="flex:1;min-width:0"><div style="font-weight:600;color:#1b5e20;font-size:12px;margin-bottom:2px">&#272;&#7883;a ch&#7881; &#273;&#227; ch&#7885;n</div><div id="checkout-address" style="color:#333">'+esc(S.co.address||'')+'</div></div></div></div>'+
+     '<button class="chip" type="button" data-act="usemylocation">&#128205; V&#7883; tr&#237; hi&#7879;n t&#7841;i</button><div id="checkout-map" style="height:300px;border-radius:12px;overflow:hidden;border:1px solid rgba(0,0,0,.12);position:relative;z-index:1"></div><button class="btn terra" data-act="addaddr">L&#432;u &#273;&#7883;a ch&#7881;</button></div></div></div>';
   }else if(S.accTab==='reviews'){
     var done=myOrders().filter(function(o){return o.st===5});
     body='<div class="bento"><div class="s7 col">'+S.reviews.map(function(r){return '<div class="plate"><div class="row"><b>'+esc(r.dish)+'</b><span class="stars">'+'★'.repeat(r.star)+'<span style="opacity:.3">'+'★'.repeat(5-r.star)+'</span></span><span class="mono dim right" style="font-size:12px">'+r.date+'</span></div><p style="margin-top:8px">'+esc(r.text)+'</p><div class="mono dim" style="font-size:11.5px;margin-top:8px">Đơn '+r.no+'</div></div>'}).join('')+'</div>'+
@@ -683,14 +723,35 @@ V.account={dj:['/tai-khoan/','customer/account.html','AccountView (tabs: ?tab=pr
 }};
 ACT.acctab=function(d){S.accTab=d.t;render()};
 ACT.saveprof=function(){toast('Đã lưu hồ sơ')};
-ACT.defaddr=function(d){S.defAddr=d.k2;S.addr=d.k2;toast('Đã đặt làm địa chỉ mặc định');render()};
-ACT.rmaddr=function(d){S.saved=S.saved.filter(function(k){return k!==d.k2});if(S.addr===d.k2)S.addr=S.defAddr;render()};
-ACT.addaddr=function(){
-  var l=$('#nl').value.trim(),s=$('#ns').value.trim(),base=ADDR[$('#na').value];
-  if(!l||!s){toast('Nhập tên gọi và số nhà, tên đường');return}
-  var key='X'+Date.now(),dd={};Object.keys(base.d).forEach(function(b){dd[b]=Math.round((base.d[b]+.3)*10)/10});
-  ADDR[key]={l:l,a:s+', '+base.a.split(', ').slice(-2).join(', '),pt:[base.pt[0]+9,base.pt[1]+9],d:dd};S.saved.push(key);toast('Đã lưu địa chỉ mới');render();
+ACT.caddr=function(d){
+  var a=ADDR[d.k2];if(!a)return;
+  S.addr=d.k2;S.co.address=a.a;S.co.lat=a.lat;S.co.lng=a.lng;S.co.searchQuery=a.a;S.co.suggestions=[];render();
 };
+ACT.defaddr=function(d){
+  var a=ADDR[d.k2];if(!a)return;
+  apiRequest('/api/customer/addresses/'+a.id+'/','PATCH',{is_default:true}).then(function(payload){S.addr=d.k2;syncSavedAddresses(payload);toast('\u0110\u00e3 \u0111\u1eb7t l\u00e0m \u0111\u1ecba ch\u1ec9 m\u1eb7c \u0111\u1ecbnh');render()}).catch(reportApiError);
+};
+ACT.rmaddr=function(d){
+  var a=ADDR[d.k2];if(!a)return;
+  var wasCurrent=S.addr===d.k2;
+  apiRequest('/api/customer/addresses/'+a.id+'/','DELETE').then(function(payload){
+    syncSavedAddresses(payload);
+    if(wasCurrent&&ADDR[S.addr]){S.co.address=ADDR[S.addr].a;S.co.lat=ADDR[S.addr].lat;S.co.lng=ADDR[S.addr].lng;S.co.searchQuery=ADDR[S.addr].a}
+    toast('\u0110\u00e3 x\u00f3a \u0111\u1ecba ch\u1ec9');render();
+  }).catch(reportApiError);
+};
+ACT.addaddr=function(){
+  var label=$('#address-label'),a=S.co&&S.co.address;
+  if(!label||!label.value.trim()){toast('H\u00e3y nh\u1eadp t\u00ean g\u1ecdi cho \u0111\u1ecba ch\u1ec9');return}
+  if(!a||!a.trim()||S.co.lat==null||S.co.lng==null){toast('H\u00e3y ch\u1ecdn \u0111\u1ecba ch\u1ec9 t\u1eeb g\u1ee3i \u00fd ho\u1eb7c tr\u00ean b\u1ea3n \u0111\u1ed3');return}
+  apiRequest('/api/customer/addresses/','POST',{label:label.value.trim(),address:a.trim(),latitude:S.co.lat,longitude:S.co.lng}).then(function(payload){
+    syncSavedAddresses(payload);var created=payload.address;
+    if(created)S.addr='db-'+created.id;
+    label.value='';S.co.address='';S.co.lat=null;S.co.lng=null;S.co.searchQuery='';S.co.suggestions=[];
+    toast('\u0110\u00e3 l\u01b0u \u0111\u1ecba ch\u1ec9');render();
+  }).catch(reportApiError);
+};
+ACT.manageAddresses=function(){S.accTab='addr';go('account')};
 INP.rv_no=function(v){S.rv.no=v};INP.rv_text=function(v){S.rv.text=v};
 ACT.rvstar=function(d){S.rv.star=+d.i;render()};
 ACT.sendrv=function(){
@@ -713,14 +774,16 @@ S.cart=[];
 dbOrders=[];
 var startupRequests=[apiRequest('/api/products/','GET')];
 if(isCustomerAuthenticated()){
+  startupRequests.push(apiRequest('/api/customer/addresses/','GET').catch(function(error){reportApiError(error);return {addresses:[]}}));
   startupRequests.push(apiRequest('/api/cart/','GET'));
   startupRequests.push(apiRequest('/api/orders/','GET'));
 }
 Promise.all(startupRequests).then(function(results){
   applyCatalog(results[0].products);
   if(isCustomerAuthenticated()){
-    syncCart(results[1]);
-    dbOrders=results[2].orders;
+    syncSavedAddresses(results[1]);
+    syncCart(results[2]);
+    dbOrders=results[3].orders;
   }
   initApp();
   handleSePayReturn();
@@ -757,7 +820,7 @@ function _bindMarkerEvents(){
     S.co.lat=ll.lat;S.co.lng=ll.lng;
     _updateAddressSpan('Đang tìm địa chỉ...');
     _reverseGeocode(ll.lat,ll.lng).then(function(addr){
-      _updateAddressSpan(addr||('Vị trí đã chọn ('+ll.lat.toFixed(5)+', '+ll.lng.toFixed(5)+')'));
+      _updateAddressSpan(addr||('Vị trí đã chọn ('+ll.lat.toFixed(5)+', '+ll.lng.toFixed(5)+')'),true);
     });
   });
 }
@@ -801,7 +864,7 @@ function initCheckoutMap(){
     _ensureMarker(e.latlng.lat,e.latlng.lng);
     _updateAddressSpan('Đang tìm địa chỉ...');
     _reverseGeocode(e.latlng.lat,e.latlng.lng).then(function(addr){
-      _updateAddressSpan(addr||('Vị trí đã chọn ('+e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)+')'));
+      _updateAddressSpan(addr||('Vị trí đã chọn ('+e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)+')'),true);
     });
   });
 

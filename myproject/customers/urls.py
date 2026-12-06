@@ -13,6 +13,7 @@ from orders.views import (
 )
 
 from . import views_prototype
+from . import views as customer_views
 
 urlpatterns = [
     path("", views_prototype.home, name="customer_home"),
@@ -22,6 +23,16 @@ urlpatterns = [
     path("api/cart/", order_views.cart_detail, name="cart_detail"),
     path("api/cart/items/<str:product_code>/", order_views.cart_item, name="cart_item"),
     path("api/orders/", order_views.order_list_create, name="order_list_create"),
+    path(
+        "api/customer/addresses/",
+        customer_views.customer_addresses,
+        name="customer_addresses",
+    ),
+    path(
+        "api/customer/addresses/<int:address_id>/",
+        customer_views.customer_address_detail,
+        name="customer_address_detail",
+    ),
     path("api/orders/<str:code>/", order_views.order_detail, name="order_detail"),
     path('api/admin/products/create/', admin_product_create, name='admin_product_create'),
     path("api/branch/orders/", order_views.branch_order_list, name="branch_order_list"),
