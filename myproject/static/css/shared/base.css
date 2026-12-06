@@ -271,7 +271,8 @@ input[type=range]{width:100%;accent-color:var(--terra);height:28px}
 .spice button{flex:1;padding:9px 0;border:1.5px solid var(--edge);background:transparent;cursor:pointer;font:600 12px var(--f-m)}
 .spice button.on{background:var(--terra);color:var(--on-terra);border-color:var(--terra)}
 .cl2{display:grid;grid-template-columns:72px minmax(0,1fr) auto auto auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px dashed var(--edge-soft)}
-.cl2 .art{border:1.5px solid var(--edge);aspect-ratio:1}
+.cl2 .art{border:1.5px solid var(--edge);aspect-ratio:1;display:grid;place-items:center;overflow:hidden}
+.cl2 .art img{display:block;width:100%;height:100%;object-fit:cover}
 .two{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:start}
 .pay{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pay button{border:1.5px solid var(--edge);background:transparent;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px}
