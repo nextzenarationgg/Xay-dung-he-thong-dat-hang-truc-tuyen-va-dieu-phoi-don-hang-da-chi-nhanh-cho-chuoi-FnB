@@ -1,1 +1,4 @@
 .side .branch-name{margin-top:8px;font:600 14px var(--f-b);color:var(--side-ink)}
+.side .branch-status{display:inline-flex;align-items:center;gap:8px}
+.side .branch-status-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.side .branch-status.is-paused .branch-status-dot{background:var(--bad)}

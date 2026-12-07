@@ -356,7 +356,7 @@ function sideBranch(){
     ['b-inv','Kho hàng','truck'],
     ['b-purchase-history','Lịch sử nhập hàng','box'],
     ['b-ship','Giao hàng','truck',rd||'']
-  ],S.key)+'<div class="tog">'+toggle+'<span>'+stateLabel+'</span></div></aside>';
+  ],S.key)+'<div class="tog">'+toggle+(canToggle?'<span>'+stateLabel+'</span>':accepting===null?'<span>'+stateLabel+'</span>':'<span class="branch-status '+(accepting?'is-accepting':'is-paused')+'"><i class="branch-status-dot" aria-hidden="true"></i>'+stateLabel+'</span>')+'</div></aside>';
 }
 
 ACT.accept=function(){
