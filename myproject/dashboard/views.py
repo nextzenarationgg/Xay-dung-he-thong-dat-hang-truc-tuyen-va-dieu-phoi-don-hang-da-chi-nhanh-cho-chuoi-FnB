@@ -27,7 +27,10 @@ def branch_admin_dashboard(request):
     branch_name = membership.branch.name
     if branch_name.startswith('Miêu Quán '):
         branch_name = branch_name[len('Miêu Quán '):]
-    return render(request, 'branch_staff/branch.html', {'branch_name': branch_name})
+    return render(request, 'branch_staff/branch.html', {
+        'branch_name': branch_name,
+        'can_toggle_accepting_orders': request.user.role == 'branch_admin',
+    })
 
 
 @login_required

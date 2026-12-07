@@ -327,7 +327,7 @@
     <script defer src="{% static 'js/shared/branch-actions.js' %}"></script>
     {% endif %}
     {% if page_group == "branch_admin" or page_group == "branch_staff" %}
-    <script defer src="{% static 'js/branch_staff/branch.js' %}"></script>
+    <script defer src="{% static 'js/branch_staff/branch.js' %}?v=20261207-branch-accepting"></script>
     {% elif page_group == "super_admin" %}
     <script defer src="{% static 'js/super_admin/admin.js' %}"></script>
     {% else %}

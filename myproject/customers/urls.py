@@ -41,6 +41,11 @@ urlpatterns = [
     path("api/orders/<str:code>/", order_views.order_detail, name="order_detail"),
     path('api/admin/products/create/', admin_product_create, name='admin_product_create'),
     path("api/branch/orders/", order_views.branch_order_list, name="branch_order_list"),
+    path(
+        "api/branch/accepting-orders/",
+        order_views.update_branch_accepting_orders,
+        name="update_branch_accepting_orders",
+    ),
     path('api/admin/ingredients/', admin_all_ingredients, name='admin_all_ingredients'),
     path('qr-menu/<uuid:qr_code>/', views_prototype.qr_menu, name='qr_menu'),
 

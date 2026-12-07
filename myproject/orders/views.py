@@ -231,7 +231,11 @@ def branch_order_list(request):
     )
     return JsonResponse(
         {
-            "branch": {"id": branch.pk, "name": branch.name},
+            "branch": {
+                "id": branch.pk,
+                "name": branch.name,
+                "is_accepting_orders": branch.is_accepting_orders,
+            },
             "orders": [order_payload(order) for order in orders],
             "shippers": [
                 {
@@ -244,6 +248,24 @@ def branch_order_list(request):
             ],
         }
     )
+
+@require_http_methods(["PATCH"])
+@branch_api
+def update_branch_accepting_orders(request):
+    if request.user.role != "branch_admin":
+        return JsonResponse({"error": "Chỉ quản trị chi nhánh mới được đổi trạng thái nhận đơn."}, status=403)
+
+    payload, error_response = parse_json(request)
+    if error_response:
+        return error_response
+    accepting = payload.get("is_accepting_orders")
+    if not isinstance(accepting, bool):
+        return JsonResponse({"error": "Trạng thái nhận đơn phải là true hoặc false."}, status=400)
+
+    branch = request.branch_membership.branch
+    branch.is_accepting_orders = accepting
+    branch.save(update_fields=["is_accepting_orders"])
+    return JsonResponse({"success": True, "is_accepting_orders": branch.is_accepting_orders})
 
 @require_http_methods(["POST"])
 @branch_api

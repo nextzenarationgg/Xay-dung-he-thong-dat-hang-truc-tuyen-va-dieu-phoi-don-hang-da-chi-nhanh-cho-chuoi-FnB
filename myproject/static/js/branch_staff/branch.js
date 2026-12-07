@@ -1,7 +1,7 @@
 'use strict';
 PAGE_ROLE='branch';PAGE_HOME='b-dash';
 /* ================= BRANCH MODULE ================= */
-var branchData=null,branchOrders=[],branchOrdersError='',branchUIReady=false,branchPollInProgress=false,branchPollErrorNotified=false,branchActionPending=false,branchActionVersion=0;
+var branchData=null,branchOrders=[],branchOrdersError='',branchUIReady=false,branchPollInProgress=false,branchPollErrorNotified=false,branchActionPending=false,branchActionVersion=0,branchAcceptPending=false;
 var branchIngredients=[];
 var branchHistory=[];
 var branchTables=[];
@@ -261,7 +261,7 @@ function branchAction(url,data,successMessage){
 }
 
 function pollBranchOrders(){
-  if(!branchUIReady||document.hidden||branchPollInProgress||branchActionPending)return;
+  if(!branchUIReady||document.hidden||branchPollInProgress||branchActionPending||branchAcceptPending)return;
   branchPollInProgress=true;
   var actionVersion=branchActionVersion;
   
@@ -335,13 +335,17 @@ document.addEventListener('visibilitychange',function(){
 });
 
 function sideBranch(){
-  var b=BM[S.br],
+  var accepting=branchData&&typeof branchData.is_accepting_orders==='boolean'?branchData.is_accepting_orders:null,
+      canToggle=app.getAttribute('data-branch-can-toggle')==='true',
       nw=branchOrders.filter(function(order){return order.status==='pending'||order.status==='confirmed'}).length,
       rd=branchOrders.filter(function(order){return order.status==='ready'}).length,
       nd=branchDineInOrders.filter(function(o){return o.status==='pending'}).length;
-      
   var branchLabel=app.getAttribute('data-branch-name');
-  return '<aside class="side"><div class="sh"><div class="cap">Bảng điều khiển chi nhánh</div>'+(branchLabel?'<div class="branch-name">MIÊU QUÁN '+esc(branchLabel.toLocaleUpperCase('vi-VN'))+'</div>':'<select id="brsel" data-in="brsel" aria-label="Chọn chi nhánh">'+branchOpt(S.br)+'</select>')+'</div>'+
+  var stateLabel=accepting===null?'Chưa tải được trạng thái':accepting?'Đang nhận đơn':'Tạm ngưng nhận đơn';
+  var toggle=accepting===null
+    ?'<button class="sw" disabled aria-label="Trạng thái nhận đơn chưa tải được"></button>'
+    :(canToggle?'<button class="sw'+(accepting?' on':'')+'" data-act="accept" aria-label="Nhận đơn" aria-pressed="'+accepting+'"'+(branchAcceptPending?' disabled':'')+'></button>':'');
+  return '<aside class="side"><div class="sh"><div class="cap">Bảng điều khiển chi nhánh</div>'+(branchLabel?'<div class="branch-name">MIÊU QUÁN '+esc(branchLabel.toLocaleUpperCase('vi-VN'))+'</div>':'<select id="brsel" data-in="brsel" aria-label="Chọn chi nhánh">'+branchOpt(S.br)+'</select>')+'</div>'+ 
   sideNav([
     ['b-dash','Tổng quan','grid'],
     ['b-orders','Đơn giao hàng','box',nw||''],
@@ -350,11 +354,28 @@ function sideBranch(){
     ['b-tables','Quản lý bàn','store'],
     ['b-menu','Thực đơn','dish'],
     ['b-inv','Kho hàng','truck'],
-    ['b-purchase-history','Lịch sử nhập hàng','box'], // <--- Thêm tab mới
+    ['b-purchase-history','Lịch sử nhập hàng','box'],
     ['b-ship','Giao hàng','truck',rd||'']
-  ],S.key)+
-  '<div class="tog"><button class="sw'+(b.accepting?' on':'')+'" data-act="accept" data-id="'+b.id+'" aria-label="Nhận đơn" aria-pressed="'+b.accepting+'"></button><span>'+(b.accepting?'Đang nhận đơn':'Tạm ngưng nhận đơn')+'</span></div></aside>';
+  ],S.key)+'<div class="tog">'+toggle+'<span>'+stateLabel+'</span></div></aside>';
 }
+
+ACT.accept=function(){
+  if(app.getAttribute('data-branch-can-toggle')!=='true'||branchAcceptPending||!branchData||typeof branchData.is_accepting_orders!=='boolean')return;
+  var nextStatus=!branchData.is_accepting_orders;
+  branchAcceptPending=true;
+  branchActionVersion++;
+  render();
+  branchRequest('/api/branch/accepting-orders/','PATCH',{is_accepting_orders:nextStatus}).then(function(payload){
+    if(!payload||payload.success!==true||typeof payload.is_accepting_orders!=='boolean')throw new Error('Máy chủ không xác nhận trạng thái nhận đơn.');
+    branchData.is_accepting_orders=payload.is_accepting_orders;
+    toast(payload.is_accepting_orders?'Chi nhánh đã mở nhận đơn.':'Chi nhánh đã tạm ngưng nhận đơn.');
+  }).catch(function(error){
+    toast(error.message||'Không thể cập nhật trạng thái nhận đơn.');
+  }).then(function(){
+    branchAcceptPending=false;
+    render();
+  });
+};
 
 /* ================= BRANCH DASHBOARD ================= */
 V['b-dash']={dj:['/api/branch/orders/','branch/dashboard.html','GET /api/branch/orders/'],html:function(){

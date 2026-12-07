@@ -44,13 +44,13 @@
 <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5M3 9v11h18V9M3 9c0 2 4 2 4 0 0 2 5 2 5 0 0 2 5 2 5 0 0 2 4 2 4 0M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
 </defs>
 </svg>
-<div id="app" data-branch-name="{{ branch_name }}"></div>
+<div id="app" data-branch-name="{{ branch_name }}" data-branch-can-toggle="{{ can_toggle_accepting_orders|yesno:'true,false' }}"></div>
 <div id="layer"></div>
 <div id="toast" aria-live="polite"></div>
 <div id="dev" hidden></div>
 <form id="branch-csrf-form" hidden>{% csrf_token %}</form>
 <script src="{% static 'js/shared/app-core.js' %}"></script>
 <script src="{% static 'js/shared/branch-actions.js' %}"></script>
-<script src="{% static 'js/branch_staff/branch.js' %}"></script>
+<script src="{% static 'js/branch_staff/branch.js' %}?v=20261207-branch-accepting"></script>
 </body>
 </html>
