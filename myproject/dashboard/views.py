@@ -503,6 +503,8 @@ def api_admin_reports(request):
         )
 
     transaction_scope = PaymentTransaction.objects.filter(
+        status=PaymentTransaction.Status.PAID,
+    ).filter(
         Q(created_at__date__range=date_range) | Q(paid_at__date__range=date_range)
     ).select_related("order", "order__branch").order_by("-created_at")
     transactions = []
@@ -528,24 +530,25 @@ def api_admin_reports(request):
             "sort_created_at": payment.created_at.isoformat(),
         })
 
-    online_orders_without_payment_record = Order.objects.filter(
+    # Reserved value for the delivery-failure status planned in the shipper workflow.
+    delivery_failed_status = "delivery_failed"
+    online_orders_without_paid_payment_record = Order.objects.filter(
         created_at__date__range=date_range,
-        payment_transactions__isnull=True,
+    ).filter(
+        Q(payment_status=Order.PaymentStatus.PAID) | Q(status=delivery_failed_status)
+    ).exclude(
+        payment_transactions__status=PaymentTransaction.Status.PAID
     ).select_related("branch").order_by("-created_at")
-    for order in online_orders_without_payment_record:
+    for order in online_orders_without_paid_payment_record:
         branch_name = "Chưa gán chi nhánh"
         if order.branch:
             branch_name = order.branch.name
             if branch_name.startswith("Miêu Quán "):
                 branch_name = branch_name[len("Miêu Quán "):]
-        payment_status = order.get_payment_status_display()
-        if (
-            order.payment_method == Order.PaymentMethod.CASH
-            and order.payment_status == Order.PaymentStatus.PENDING
-        ):
-            payment_status = "Thanh toán khi nhận hàng"
+        is_delivery_failed = order.status == delivery_failed_status
+        payment_status = "Giao không thành công" if is_delivery_failed else order.get_payment_status_display()
         transactions.append({
-            "record_type": "Đơn online",
+            "record_type": "Đơn giao không thành công" if is_delivery_failed else "Đơn online",
             "invoice_number": "",
             "provider_transaction_id": "",
             "order_code": order.code,
@@ -561,6 +564,8 @@ def api_admin_reports(request):
         })
 
     dine_in_transaction_scope = DineInPaymentTransaction.objects.filter(
+        status=DineInPaymentTransaction.Status.PAID,
+    ).filter(
         Q(created_at__date__range=date_range) | Q(paid_at__date__range=date_range)
     ).select_related("table__branch").prefetch_related("orders").order_by("-created_at")
     for payment in dine_in_transaction_scope:
