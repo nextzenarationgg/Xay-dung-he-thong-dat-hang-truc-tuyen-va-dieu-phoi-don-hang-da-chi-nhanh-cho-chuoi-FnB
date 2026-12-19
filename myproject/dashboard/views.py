@@ -5,7 +5,9 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404, JsonResponse
 from django.contrib.auth import authenticate, login, logout
 from django.views.decorators.http import require_http_methods
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
+from datetime import timedelta
 import json
 
 from accounts.models import BranchMembership, User
@@ -262,6 +264,117 @@ def api_admin_orders(request):
             "pt": [150, 272], "snap": snap, "audit": audit
         })
     return JsonResponse({"orders": data})
+
+
+@login_required
+@require_http_methods(["GET"])
+def api_admin_overview(request):
+    if request.user.role != 'super_admin':
+        return JsonResponse({"error": "Permission denied"}, status=403)
+
+    today = timezone.localdate()
+    first_day = today - timedelta(days=6)
+    active_statuses = [
+        Order.Status.PENDING,
+        Order.Status.CONFIRMED,
+        Order.Status.PREPARING,
+        Order.Status.READY,
+        Order.Status.DELIVERING,
+    ]
+
+    today_orders = Order.objects.filter(created_at__date=today)
+    completed_today = today_orders.filter(status=Order.Status.COMPLETED)
+    active_orders = Order.objects.filter(status__in=active_statuses)
+
+    series = {
+        (first_day + timedelta(days=offset)).isoformat(): {"revenue": 0, "orders": 0}
+        for offset in range(7)
+    }
+    period_orders = Order.objects.filter(
+        created_at__date__gte=first_day,
+        created_at__date__lte=today,
+    ).values("created_at", "total", "status")
+    for order in period_orders:
+        order_date = timezone.localtime(order["created_at"]).date().isoformat()
+        if order_date not in series:
+            continue
+        series[order_date]["orders"] += 1
+        if order["status"] == Order.Status.COMPLETED:
+            series[order_date]["revenue"] += order["total"]
+
+    branches = Branch.objects.annotate(
+        staff_count=Count("members", distinct=True),
+        orders_today=Count(
+            "orders",
+            filter=Q(orders__created_at__date=today),
+            distinct=True,
+        ),
+        active_orders=Count(
+            "orders",
+            filter=Q(orders__status__in=active_statuses),
+            distinct=True,
+        ),
+    ).order_by("id")
+    branch_data = []
+    for branch in branches:
+        name = branch.name
+        if name.startswith("Miêu Quán "):
+            name = name[len("Miêu Quán "):]
+        branch_data.append({
+            "id": str(branch.id),
+            "name": name,
+            "is_active": branch.is_active,
+            "is_accepting_orders": branch.is_accepting_orders,
+            "max_capacity": branch.max_capacity,
+            "staff_count": branch.staff_count,
+            "orders_today": branch.orders_today,
+            "active_orders": branch.active_orders,
+        })
+
+    status_map = {
+        Order.Status.PENDING: 0,
+        Order.Status.CONFIRMED: 1,
+        Order.Status.PREPARING: 2,
+        Order.Status.READY: 3,
+        Order.Status.DELIVERING: 4,
+        Order.Status.COMPLETED: 5,
+        Order.Status.CANCELLED: -1,
+    }
+    recent_orders = []
+    orders = Order.objects.select_related("customer", "branch").prefetch_related("items").order_by("-created_at")[:10]
+    for order in orders:
+        branch_name = "Chưa gán"
+        if order.branch:
+            branch_name = order.branch.name
+            if branch_name.startswith("Miêu Quán "):
+                branch_name = branch_name[len("Miêu Quán "):]
+        recent_orders.append({
+            "code": order.code,
+            "created_at": timezone.localtime(order.created_at).strftime("%H:%M %d/%m/%Y"),
+            "customer": order.customer.get_full_name() or order.customer.username,
+            "branch": branch_name,
+            "items": [f"{item.product_name} × {item.quantity}" for item in order.items.all()],
+            "total": order.total,
+            "payment_method": order.get_payment_method_display(),
+            "payment_status": order.get_payment_status_display(),
+            "status": status_map.get(order.status, 0),
+        })
+
+    return JsonResponse({
+        "updated_at": timezone.localtime().strftime("%H:%M:%S"),
+        "today": {
+            "orders": today_orders.count(),
+            "active_orders": active_orders.count(),
+            "completed_orders": completed_today.count(),
+            "revenue": completed_today.aggregate(total=Sum("total"))["total"] or 0,
+        },
+        "branches": branch_data,
+        "series": [
+            {"date": date, "revenue": values["revenue"], "orders": values["orders"]}
+            for date, values in series.items()
+        ],
+        "recent_orders": recent_orders,
+    })
 
 
 @login_required

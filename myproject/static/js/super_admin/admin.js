@@ -16,9 +16,9 @@ function normalizeDriveUrl(url) {
 
 /* ================= ADMIN MODULE ================= */
 function sideAdmin(){
-  var ov=BR.filter(function(b){return liveLoad(b)/b.cap>RULES.maxLoad/100}).length;
-  return '<aside class="side"><div class="sh"><div class="cap">Trung tâm điều hành</div><div style="font:800 17px var(--f-d);font-stretch:112%;margin-top:6px">Toàn chuỗi · 5 chi nhánh</div></div>'+
-  sideNav([['a-ctrl','Tổng quan toàn chuỗi','radar',ov||''],['a-disp','Điều phối đơn','list'],['a-br','Chi nhánh','pin'],['a-prod','Món ăn','dish'],['a-ord','Đơn hàng','box'],['a-usr','Người dùng','user'],['a-rep','Báo cáo','chart'],['a-cfg','Cấu hình','cog']],S.key)+'</aside>';
+  var branchCount=window.adminOverview&&Array.isArray(window.adminOverview.branches)?window.adminOverview.branches.length:0;
+  return '<aside class="side"><div class="sh"><div class="cap">Trung tâm điều hành</div><div style="font:800 17px var(--f-d);font-stretch:112%;margin-top:6px">Toàn chuỗi · '+branchCount+' chi nhánh</div></div>'+
+  sideNav([['a-ctrl','Tổng quan toàn chuỗi','radar'],['a-disp','Điều phối đơn','list'],['a-br','Chi nhánh','pin'],['a-prod','Món ăn','dish'],['a-ord','Đơn hàng','box'],['a-usr','Người dùng','user'],['a-rep','Báo cáo','chart'],['a-cfg','Cấu hình','cog']],S.key)+'</aside>';
 }
 
 /* ================= ADMIN: CONTROL ROOM ================= */
@@ -34,71 +34,41 @@ function simOrder(){
   o.mine=false;o.prep=w.prep;o.snap=res.map(function(r){return {id:r.b.id,ok:r.ok,score:r.score,dist:r.dist,why:r.reasons[0]||''}});o.audit=buildAudit(o);orders.unshift(o);
   S.aFeat=o.no;toast('Đơn '+no.slice(-4)+' → Miêu Quán '+w.b.n+' (điểm '+w.score+')');return o;
 }
-function allocEvent(o){
-  var ok=o.snap.filter(function(s){return s.ok}),win=o.snap.filter(function(s){return s.id===o.br})[0],ex=o.snap.length-ok.length,chips=[];
-  if(o.manual)chips.push('Chuyển thủ công');
-  else if(ok.length===1)chips.push('Bếp duy nhất đủ điều kiện');
-  else if(win&&win.dist<=Math.min.apply(null,ok.map(function(s){return s.dist})))chips.push('Gần nhất');
-  if(win)chips.push('Điểm '+win.score);if(ex)chips.push('Loại '+ex+' bếp');
-  return chips;
+function overviewRevenueChart(series){
+  var W=680,H=230,L=52,R=18,T=18,B=34,n=series.length;
+  if(!n)return '<div class="empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
+  var vals=series.map(function(row){return Number(row.revenue)||0});
+  var mx=Math.max.apply(null,vals);mx=Math.max(1000000,Math.ceil(mx/1000000)*1000000);
+  var X=function(i){return L+i*(W-L-R)/(Math.max(n-1,1))},Y=function(v){return T+(1-v/mx)*(H-T-B)};
+  var pts=vals.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)}),ticks='',labels='',weekends='';
+  [0,.5,1].forEach(function(t){var v=mx*t,y=Y(v);ticks+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="var(--edge-soft)" stroke-dasharray="3 4"/><text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="var(--ink-3)">'+dec(v/1000000,1)+' tr</text>'});
+  series.forEach(function(row,i){var label=row.date.slice(8,10)+'/'+row.date.slice(5,7),day=new Date(row.date+'T12:00:00').getDay();if(n<=8||i%2===0||i===n-1)labels+='<text x="'+X(i)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="var(--ink-3)">'+label+'</text>';if(day===0||day===6)weekends+='<rect x="'+(X(i)-(W-L-R)/Math.max(n-1,1)/2)+'" y="'+T+'" width="'+((W-L-R)/Math.max(n-1,1))+'" height="'+(H-T-B)+'" fill="var(--paper-3)" opacity=".45"/>'});
+  var area=L+','+Y(0)+' '+pts.join(' ')+' '+X(n-1)+','+Y(0),last=vals[n-1];
+  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="Doanh thu đơn hoàn thành trong 7 ngày gần nhất, lấy từ cơ sở dữ liệu">'+weekends+ticks+'<polygon points="'+area+'" fill="var(--terra)" opacity=".16"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/>'+series.map(function(row,i){return '<circle cx="'+X(i)+'" cy="'+Y(vals[i])+'" r="3" fill="var(--terra)"><title>'+row.date+': '+money(vals[i])+' · '+row.orders+' đơn</title></circle>'}).join('')+'<text x="'+(X(n-1)-7)+'" y="'+(Y(last)-10)+'" text-anchor="end" font-size="11" font-weight="700" fill="var(--ink)">'+dec(last/1000000,1)+' tr</text>'+labels+'</svg>';
 }
-function mapSvg(){
-  var g='';for(var i=0;i<=12;i++)g+='<path class="gl" d="M'+i*50+' 0v420M0 '+i*35+'h600"/>';
-  var live=orders.filter(function(o){return !o.hist&&o.st>=0&&o.st<=3});
-  var circles=BR.map(function(b){return '<circle class="sa" cx="'+b.x+'" cy="'+b.y+'" r="'+(b.radius*13)+'"/>'}).join('');
-  var lines=live.map(function(o,i){var b=BM[o.br],p=o.pt;return '<line class="ln" style="opacity:'+(o.no===S.aFeat?1:.45)+'" x1="'+b.x+'" y1="'+b.y+'" x2="'+(p[0]+(i*7)%12-6)+'" y2="'+(p[1]+(i*11)%12-6)+'"/>'}).join('');
-  var dots=live.map(function(o,i){var p=o.pt,x=p[0]+(i*7)%12-6,y=p[1]+(i*11)%12-6;return '<circle class="od" cx="'+x+'" cy="'+y+'" r="3"/>'+(i<4||o.no===S.aFeat?'<circle class="odr" cx="'+x+'" cy="'+y+'" r="4"/>':'')}).join('');
-  var nodes=BR.map(function(b){
-    var p=liveLoad(b)/b.cap,col=p*100>RULES.maxLoad?'#F58C83':(p>.75?'#EBB65A':'#7ED2A2'),C=2*Math.PI*21,sel=S.aSel===b.id;
-    return '<g class="bn" data-act="asel" data-id="'+b.id+'" tabindex="0" role="button" aria-label="'+esc(b.n)+', tải '+Math.round(p*100)+'%"><circle cx="'+b.x+'" cy="'+b.y+'" r="29" fill="transparent"/>'+(sel?'<circle cx="'+b.x+'" cy="'+b.y+'" r="27" fill="none" stroke="#F4E4AE" stroke-width="1" stroke-dasharray="2 3"/>':'')+
-    '<circle cx="'+b.x+'" cy="'+b.y+'" r="21" fill="#0B1327" stroke="rgba(255,255,255,.18)" stroke-width="5"/><circle cx="'+b.x+'" cy="'+b.y+'" r="21" fill="none" stroke="'+col+'" stroke-width="5" stroke-dasharray="'+(p*C).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 '+b.x+' '+b.y+')"/>'+
-    '<rect x="'+(b.x-6)+'" y="'+(b.y-6)+'" width="12" height="12" fill="'+(b.open&&b.accepting?'#F4E4AE':'#7b8398')+'" transform="rotate(45 '+b.x+' '+b.y+')"/><text x="'+b.x+'" y="'+(b.y+43)+'" text-anchor="middle" font-size="12" font-weight="600">'+esc(b.n)+'</text><text x="'+b.x+'" y="'+(b.y+56)+'" text-anchor="middle" font-size="10" style="fill:'+col+'">'+Math.round(p*100)+'% · '+liveLoad(b)+'/'+b.cap+'</text></g>';}).join('');
-  return '<svg class="map" viewBox="0 0 600 420" role="img" aria-label="Sơ đồ mạng lưới 5 chi nhánh, đơn đang xử lý và tải bếp">'+g+'<path class="rv" d="M0 345 C120 315 200 372 320 318 S520 280 600 246"/><path class="rd" d="M0 120 L600 300"/><path class="rd" d="M110 0 C180 150 260 250 330 420"/>'+circles+lines+dots+nodes+'<text x="12" y="408" font-size="9" style="fill:rgba(240,230,208,.5)">SƠ ĐỒ MINH HỌA · 1 ô = 3,8 km · vòng nét đứt = vùng giao</text></svg>';
-}
-V['a-ctrl']={dj:['/quan-tri/','admin/control_room.html','ControlRoomView (hx-get /quan-tri/panels/ mỗi 5 giây)'],html:function(){
-  var live=orders.filter(function(o){return !o.hist}),act=live.filter(function(o){return o.st>=0&&o.st<=4}),late=act.filter(function(o){var s=slaState(o);return s&&s[1]==='bad'});
-  var rev=24300000+live.reduce(function(s,o){return s+(o.st>=0?o.total:0)},0);
-  var n=206+live.length,auto=100-(8+S.manual)*100/n;
-  var b=BM[S.aSel]||BR[0],bo=bOrd(b.id),bl=liveLoad(b);
-  var feat=oBy(S.aFeat)||live[0],res=feat?evalBranches(feat.items,feat.ak):[],win=res.filter(function(r){return r.ok})[0];
-  var feed=live.slice().sort(function(x,y){return x.ago-y.ago}).slice(0,9).map(function(o){var w=o.snap.filter(function(s){return s.id===o.br})[0];return '<div class="fi"><time>'+esc(o.t)+'</time><div><b>'+o.no.slice(-4)+'</b> → Miêu Quán '+esc(BM[o.br] ? BM[o.br].n : 'Chưa gán')+' <span style="color:var(--side-dim)">· '+dec(o.dist)+' km</span><div>'+allocEvent(o).map(function(c){return '<span class="chp">'+esc(c)+'</span>'}).join('')+'</div></div></div>'}).join('');
-  var al='';
-  BR.forEach(function(x){var p=liveLoad(x)/x.cap;
-    if(p*100>RULES.maxLoad)al+='<div class="alr"><i></i><div><b>'+esc(x.n)+' quá tải '+Math.round(p*100)+'%</b><div style="color:var(--side-dim);font-size:12px">Vượt ngưỡng '+RULES.maxLoad+'%, đang bị loại khỏi điều phối</div></div><button class="btn sm ghost" data-act="accept" data-id="'+x.id+'">'+(x.accepting?'Ngưng nhận':'Mở lại')+'</button></div>';
-    else if(p>.75)al+='<div class="alr w"><i></i><div><b>'+esc(x.n)+' gần ngưỡng '+Math.round(p*100)+'%</b><div style="color:var(--side-dim);font-size:12px">Nên giảm trọng số tải hoặc tăng nhân sự</div></div><button class="btn sm ghost" data-act="asel" data-id="'+x.id+'">Xem</button></div>'});
-  if(late.length)al+='<div class="alr"><i></i><div><b>'+late.length+' đơn đã trễ hạn xử lý</b><div style="color:var(--side-dim);font-size:12px">'+late.map(function(o){return o.no.slice(-4)}).join(', ')+'</div></div><button class="btn sm ghost" data-act="go" data-k="a-ord">Xem</button></div>';
-  BR.forEach(function(x){var l=invLow(x.id).length;if(l>=4)al+='<div class="alr w"><i></i><div><b>'+esc(x.n)+': '+l+' nguyên liệu dưới ngưỡng</b><div style="color:var(--side-dim);font-size:12px">Có thể hết món trong ca chiều</div></div><span class="pill warn">Kho</span></div>'});
-  if(!al)al='<div style="color:var(--side-dim);padding:10px 0">Không có cảnh báo.</div>';
-  var hr=['08','09','10','11','12','13','14','15','16','17','18','19','20','21'];
-  var heat = '<div class="heat" style="margin-bottom:5px"><span></span>'
-    + hr.map(function(h,i) {
-        return '<span class="h">'+(i%2?'':h)+'</span>';
-    }).join('')
-    + '</div>'
-    + BR.map(function(x) {
-        var loadData = Array.isArray(HLOAD[x.id])
-            ? HLOAD[x.id]
-            : Array(14).fill(0);
-
-        return '<div class="heat" style="margin-bottom:3px"><span>'+x.id+'</span>'
-            + loadData.map(function(v,i) {
-                return '<span class="c'+(i===2?' now':'')
-                    + '" style="--v:'+v
-                    + '" title="'+x.n+' '+hr[i]+'h: '+Math.round(v*100)+'%"></span>';
-            }).join('')
-            + '</div>';
-    }).join('');
-  var mat=res.length?'<table class="cmat"><thead><tr><th>Chi nhánh</th><th>Khoảng cách</th><th>Đơn đang xử lý</th><th>Chuẩn bị ước tính</th><th>Món sẵn có</th><th>Điểm</th></tr></thead><tbody>'+res.map(function(r){var av=feat.items.length-r.miss.length;return '<tr class="'+(r.ok?(r===win?'win':''):'x')+'"><td><b>'+esc(r.b.n)+'</b>'+(r.ok?'':'<div style="color:#F58C83;font-size:11px">'+esc(r.reasons[0])+'</div>')+'</td><td>'+dec(r.dist)+' km</td><td>'+r.load+' / '+r.b.cap+'<span class="mb" style="width:'+Math.round(r.pct*50)+'px"></span></td><td>~'+r.prep+' phút</td><td>'+av+' / '+feat.items.length+'</td><td><b>'+(r.ok?r.score:'—')+'</b></td></tr>'}).join('')+'</tbody></table>':'';
-  return '<div class="ctrl"><div class="ctrlh"><span class="live">TRỰC TIẾP</span><div class="grow"><div style="font:800 20px var(--f-d);font-stretch:118%">Phòng điều phối toàn chuỗi</div><div class="cap">Dữ liệu thời gian thực</div></div><button class="btn terra" data-act="sim">+ Mô phỏng đơn mới</button><button class="btn ghost" data-act="go" data-k="a-cfg">Chỉnh trọng số</button></div>'+
-  '<div class="kstrip"><div><div class="cap">Đơn hôm nay</div><div class="num">'+n+'</div><div class="d">'+act.length+' đang xử lý</div></div><div><div class="cap">Doanh thu</div><div class="num">'+dec(rev/1e6,1)+' tr</div><div class="d">Mục tiêu ngày 62 tr</div></div><div><div class="cap">Điều phối TB</div><div class="num">2,4 s</div><div class="d">Từ lúc đặt tới khi chốt bếp</div></div><div><div class="cap">Tự động chọn bếp</div><div class="num">'+dec(auto,1)+'%</div><div class="d">'+(8+S.manual)+' lần chuyển thủ công</div></div><div><div class="cap">Đơn trễ</div><div class="num" style="color:'+(late.length?'#F58C83':'#F4E4AE')+'">'+late.length+'</div><div class="d">Quá hạn xác nhận hoặc chế biến</div></div></div>'+
-  '<div class="cgrid"><div><div class="row" style="margin-bottom:10px;justify-content:space-between"><span class="cap">Sơ đồ mạng lưới · bấm vào chi nhánh</span><span class="cap">Vòng màu = tải bếp</span></div>'+mapSvg()+
-  '<div class="row" style="margin-top:12px;justify-content:space-between"><div><b style="font-size:15px">Miêu Quán '+esc(b.n)+'</b> <span class="pill '+(b.open&&b.accepting?'ok':'warn')+'">'+(!b.open?'Đóng cửa':(b.accepting?'Đang nhận đơn':'Tạm ngưng'))+'</span><div style="color:var(--side-dim);font-size:12px;margin-top:4px">'+bo.filter(function(o){return o.st>=0&&o.st<=3}).length+' đơn đang xử lý · '+bl+'/'+b.cap+' tải · ~'+Math.round(b.prep+bl*1.4)+' phút chuẩn bị</div></div><div class="row"><span style="font-size:12px;color:var(--side-dim)">Nhận đơn</span><button class="sw'+(b.accepting?' on':'')+'" data-act="accept" data-id="'+b.id+'" aria-label="Nhận đơn"></button></div></div>'+
-  '<div class="cap" style="margin:20px 0 8px">Tải bếp theo giờ · vòng sáng = giờ hiện tại</div>'+heat+'</div>'+
-  '<div><div class="cap" style="margin-bottom:6px">Cảnh báo quá tải</div>'+al+'<div class="cap" style="margin:20px 0 6px">Luồng phân bổ đơn</div><div class="feed">'+feed+'</div></div></div>'+
-  '<div style="padding:16px;border-top:1px solid rgba(255,255,255,.14)"><div class="row" style="margin-bottom:10px"><div class="grow"><div class="cap">Ma trận so sánh chi nhánh</div><div style="font-size:13px;margin-top:3px">'+(feat?'Đơn <b>'+feat.no+'</b> · '+esc(itemsText(feat.items))+' · '+esc((ADDR[feat.ak] || {}).l || feat.address || 'Địa chỉ khách hàng'):'')+'</div></div><select id="featsel" data-in="afeat" class="in" style="width:auto;background:#0B1327;color:#F0E6D0;border-color:rgba(255,255,255,.3)" aria-label="Chọn đơn để so sánh">'+live.slice(0,8).map(function(o){return '<option value="'+o.no+'"'+(feat&&feat.no===o.no?' selected':'')+'>'+o.no.slice(-4)+' · '+esc(o.cust)+'</option>'}).join('')+'</select></div><div class="tw">'+mat+'</div></div></div>';
+V['a-ctrl']={dj:['/api/admin/overview/','api_admin_overview','Số liệu tổng hợp trực tiếp từ cơ sở dữ liệu'],html:function(){
+  var data=window.adminOverview;
+  if(!data){
+    var message=window.adminOverviewError?'Không tải được dữ liệu tổng quan. Hãy thử tải lại.':'Đang tải số liệu từ hệ thống…';
+    return '<div class="ctrl"><div class="ctrlh"><span class="live">TỔNG QUAN</span><div class="grow"><div style="font:800 20px var(--f-d);font-stretch:118%">Tổng quan toàn chuỗi</div><div class="cap">Dữ liệu đơn hàng và chi nhánh thực tế</div></div><button class="btn ghost" data-act="refreshOverview">Tải lại</button></div><div style="padding:24px;color:#F1E7D3">'+message+'</div></div>';
+  }
+  var today=data.today||{},branches=data.branches||[],series=data.series||[],recent=data.recent_orders||[];
+  var branchRows=branches.map(function(b){
+    var status=!b.is_active?'Tạm ngưng':(b.is_accepting_orders?'Đang nhận đơn':'Ngừng nhận đơn');
+    var statusClass=!b.is_active?'mute':(b.is_accepting_orders?'ok':'warn');
+    return '<tr><td class="nm">'+esc(b.name)+'</td><td>'+pill(status,statusClass)+'</td><td class="tr mono">'+b.orders_today+'</td><td class="tr mono">'+b.active_orders+' / '+(b.max_capacity||'—')+'</td><td class="tr mono">'+b.staff_count+'</td></tr>';
+  }).join('');
+  var orderRows=recent.map(function(o){
+    return '<tr><td class="nm mono nw">'+esc(o.code)+'</td><td class="mono nw">'+esc(o.created_at)+'</td><td>'+esc(o.customer)+'</td><td>'+esc(o.branch)+'</td><td style="min-width:180px"><div class="sub">'+esc((o.items||[]).join(' · ')||'Không có món')+'</div></td><td class="tr mono nw">'+money(o.total)+'</td><td><div>'+esc(o.payment_method)+'</div><div class="sub">'+esc(o.payment_status)+'</div></td><td>'+stPill(o.status)+'</td></tr>';
+  }).join('');
+  var completedRevenue=series.reduce(function(sum,row){return sum+(Number(row.revenue)||0)},0);
+  return '<div class="ctrl"><div class="ctrlh"><span class="live">TỔNG QUAN</span><div class="grow"><div style="font:800 20px var(--f-d);font-stretch:118%">Tổng quan toàn chuỗi</div><div class="cap">Dữ liệu từ cơ sở dữ liệu · cập nhật '+esc(data.updated_at||'')+'</div></div><button class="btn ghost" data-act="refreshOverview">Làm mới</button></div>'+
+  '<div class="kstrip kstrip-4"><div><div class="cap">Đơn đặt hôm nay</div><div class="num">'+(today.orders||0)+'</div><div class="d">Tất cả trạng thái</div></div><div><div class="cap">Đang xử lý</div><div class="num">'+(today.active_orders||0)+'</div><div class="d">Từ chờ tiếp nhận đến đang giao</div></div><div><div class="cap">Hoàn thành hôm nay</div><div class="num">'+(today.completed_orders||0)+'</div><div class="d">Theo ngày đặt đơn</div></div><div><div class="cap">Doanh thu hoàn thành</div><div class="num" style="font-size:clamp(22px,2.5vw,36px)">'+money(today.revenue||0)+'</div><div class="d">Đơn hoàn thành hôm nay</div></div></div>'+
+  '<div class="bento" style="padding:16px"><section class="plate s6"><div class="row" style="margin-bottom:8px"><h2 class="h3 grow">Doanh thu đơn hoàn thành · 7 ngày</h2><span class="cap">Tổng '+money(completedRevenue)+'</span></div><div class="cap" style="margin-bottom:8px">Tính theo ngày tạo đơn · chỉ cộng đơn đã hoàn thành</div>'+overviewRevenueChart(series)+'</section>'+
+  '<section class="plate s6 tight"><div class="cap" style="padding:8px 10px">Chi nhánh · '+branches.length+' điểm bán</div><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th>Trạng thái</th><th class="tr">Đơn hôm nay (mọi trạng thái)</th><th class="tr">Đang xử lý / sức chứa</th><th class="tr">Nhân sự</th></tr></thead><tbody>'+(branchRows||'<tr><td colspan="5"><div class="empty">Chưa có chi nhánh.</div></td></tr>')+'</tbody></table></div></section>'+
+  '<section class="plate s12 tight"><div class="cap" style="padding:8px 10px">10 đơn mới nhất</div><div class="tw"><table class="tbl"><thead><tr><th>Mã đơn</th><th>Thời gian</th><th>Khách hàng</th><th>Chi nhánh</th><th>Món</th><th class="tr">Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead><tbody>'+(orderRows||'<tr><td colspan="8"><div class="empty">Chưa có đơn hàng.</div></td></tr>')+'</tbody></table></div></section></div></div>';
 }};
-INP.afeat=function(v){S.aFeat=v;render()};
-ACT.asel=function(d){S.aSel=d.id;render()};
+ACT.refreshOverview=function(){loadAdminOverview()};
 ACT.sim=function(){simOrder();render()};
 
 /* ================= ADMIN: DISPATCH BOARD ================= */
@@ -864,10 +834,6 @@ function loadBranches() {
                 window.BM = {};
                 window.BR.forEach(function(b) { 
                     window.BM[b.id] = b; 
-                    if (!window.REV) window.REV = {};
-                    if (!window.REV[b.id]) {
-                        window.REV[b.id] = Array(14).fill(0).map(function() { return Math.round(Math.random() * 10 * 10) / 10; });
-                    }
                 });
                 
                 if (!window.BM[window.S.aSel]) window.S.aSel = window.BR[0].id;
@@ -903,6 +869,26 @@ function loadProducts() {
         });
 }
 
+function loadAdminOverview() {
+    return fetch('/api/admin/overview/', { credentials: 'same-origin' })
+        .then(function(response) {
+            if (!response.ok) throw new Error('Không tải được tổng quan quản trị.');
+            return response.json();
+        })
+        .then(function(data) {
+            window.adminOverview = data;
+            window.adminOverviewError = false;
+            if (window.S && window.S.key === 'a-ctrl') window.render();
+            return data;
+        })
+        .catch(function(error) {
+            console.error('Lỗi tải tổng quan quản trị:', error);
+            window.adminOverviewError = true;
+            if (!window.adminOverview && window.S && window.S.key === 'a-ctrl') window.render();
+            return null;
+        });
+}
+
 function syncAdminOrders() {
     return fetch('/api/admin/orders/', { credentials: 'same-origin' })
         .then(r => r.json())
@@ -917,7 +903,7 @@ function syncAdminOrders() {
 }
 
 // 7. Khởi tạo dữ liệu
-Promise.all([loadBranches(), loadUsers(), loadProducts()])
+Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview()])
     .then(() => {
         return syncAdminOrders();
     })
@@ -982,7 +968,9 @@ ACT.reassign = function(d) {
 
 // 9. Tự động cập nhật
 setInterval(function() {
-    if (window.S && (window.S.key === 'a-ord' || window.S.key === 'a-disp')) {
+    if (window.S && window.S.key === 'a-ctrl') {
+        loadAdminOverview();
+    } else if (window.S && (window.S.key === 'a-ord' || window.S.key === 'a-disp')) {
         syncAdminOrders();
     }
 }, 10000);
