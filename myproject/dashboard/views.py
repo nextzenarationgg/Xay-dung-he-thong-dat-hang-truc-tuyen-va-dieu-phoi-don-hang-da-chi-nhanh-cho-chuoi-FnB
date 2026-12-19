@@ -12,7 +12,13 @@ import json
 
 from accounts.models import BranchMembership, User
 from branches.models import Branch
-from orders.models import Order, DispatchLog, PaymentTransaction
+from orders.models import (
+    Order,
+    DispatchLog,
+    PaymentTransaction,
+    DineInOrder,
+    DineInPaymentTransaction,
+)
 
 User = get_user_model()
 
@@ -416,52 +422,85 @@ def api_admin_reports(request):
             "daily": [0 for _ in range(days)],
         }
 
-    completed_orders = Order.objects.filter(
-        status=Order.Status.COMPLETED,
-        created_at__date__range=date_range,
-    ).values("created_at", "total", "branch_id")
-    for order in completed_orders:
-        local_order_date = timezone.localtime(order["created_at"]).date()
+    def add_completed_order(timestamp, total, branch_id):
+        local_order_date = timezone.localtime(timestamp).date()
         order_date = local_order_date.isoformat()
         date_index = (local_order_date - first_day).days
         if order_date not in series or date_index < 0 or date_index >= days:
-            continue
+            return
         series[order_date]["completed_orders"] += 1
-        series[order_date]["order_value"] += order["total"]
-        branch_id = str(order["branch_id"]) if order["branch_id"] else "unassigned"
-        if branch_id not in branch_values:
-            branch_values[branch_id] = {
-                "id": branch_id,
+        series[order_date]["order_value"] += total
+        branch_key = str(branch_id) if branch_id else "unassigned"
+        if branch_key not in branch_values:
+            branch_values[branch_key] = {
+                "id": branch_key,
                 "name": "Chưa gán chi nhánh",
                 "order_value": 0,
                 "completed_orders": 0,
                 "daily": [0 for _ in range(days)],
             }
-        branch_values[branch_id]["order_value"] += order["total"]
-        branch_values[branch_id]["completed_orders"] += 1
-        branch_values[branch_id]["daily"][date_index] += order["total"]
+        branch_values[branch_key]["order_value"] += total
+        branch_values[branch_key]["completed_orders"] += 1
+        branch_values[branch_key]["daily"][date_index] += total
 
-    paid_transactions = PaymentTransaction.objects.filter(
-        status=PaymentTransaction.Status.PAID,
-        paid_at__date__range=date_range,
-    ).select_related("order")
+    completed_orders = Order.objects.filter(
+        status=Order.Status.COMPLETED,
+        created_at__date__range=date_range,
+    ).values("created_at", "total", "branch_id")
+    for order in completed_orders:
+        add_completed_order(order["created_at"], order["total"], order["branch_id"])
+
+    completed_dine_in_orders = DineInOrder.objects.filter(
+        status=DineInOrder.Status.COMPLETED,
+        payment_status=DineInOrder.PaymentStatus.PAID,
+        updated_at__date__range=date_range,
+    ).values("updated_at", "total", "branch_id")
+    for order in completed_dine_in_orders:
+        add_completed_order(order["updated_at"], order["total"], order["branch_id"])
+
     payment_methods = {}
-    for payment in paid_transactions:
-        payment_date = timezone.localtime(payment.paid_at).date().isoformat()
+
+    def add_paid_payment(paid_at, amount, method_key, method_label):
+        payment_date = timezone.localtime(paid_at).date().isoformat()
         if payment_date not in series:
-            continue
+            return
         series[payment_date]["paid_transactions"] += 1
-        series[payment_date]["paid_amount"] += payment.amount
-        method_code = payment.order.payment_method
-        method_label = payment.order.get_payment_method_display()
-        method = payment_methods.setdefault(method_code, {
-            "code": method_code,
+        series[payment_date]["paid_amount"] += amount
+        method = payment_methods.setdefault(method_key, {
+            "code": method_key,
             "name": method_label,
             "count": 0,
             "amount": 0,
         })
         method["count"] += 1
-        method["amount"] += payment.amount
+        method["amount"] += amount
+
+    paid_transactions = PaymentTransaction.objects.filter(
+        status=PaymentTransaction.Status.PAID,
+        paid_at__date__range=date_range,
+    ).select_related("order")
+    for payment in paid_transactions:
+        add_paid_payment(
+            payment.paid_at,
+            payment.amount,
+            payment.order.payment_method,
+            payment.order.get_payment_method_display(),
+        )
+
+    paid_dine_in_transactions = DineInPaymentTransaction.objects.filter(
+        status=DineInPaymentTransaction.Status.PAID,
+        paid_at__date__range=date_range,
+    ).select_related("table__branch").prefetch_related("orders")
+    for payment in paid_dine_in_transactions:
+        dine_in_order = next(iter(payment.orders.all()), None)
+        method_code = (dine_in_order.payment_method if dine_in_order else "") or DineInOrder.PaymentMethod.QR
+        method_label = (dine_in_order.get_payment_method_display() if dine_in_order else "") or "Quét QR"
+        add_paid_payment(
+            payment.paid_at,
+            payment.amount,
+            "dine-in:" + method_code,
+            method_label + " · tại bàn",
+        )
 
     transaction_scope = PaymentTransaction.objects.filter(
         Q(created_at__date__range=date_range) | Q(paid_at__date__range=date_range)
@@ -484,7 +523,40 @@ def api_admin_reports(request):
             "status": payment.get_status_display(),
             "created_at": timezone.localtime(payment.created_at).strftime("%H:%M %d/%m/%Y"),
             "paid_at": timezone.localtime(payment.paid_at).strftime("%H:%M %d/%m/%Y") if payment.paid_at else "",
+            "sort_created_at": payment.created_at.isoformat(),
         })
+
+    dine_in_transaction_scope = DineInPaymentTransaction.objects.filter(
+        Q(created_at__date__range=date_range) | Q(paid_at__date__range=date_range)
+    ).select_related("table__branch").prefetch_related("orders").order_by("-created_at")
+    for payment in dine_in_transaction_scope:
+        dine_in_orders = list(payment.orders.all())
+        method_order = dine_in_orders[0] if dine_in_orders else None
+        method_label = (method_order.get_payment_method_display() if method_order else "") or "Thanh toán tại bàn"
+        order_refs = ", ".join("#" + str(order.pk) for order in dine_in_orders)
+        order_label = "Tại bàn " + payment.table.name
+        if order_refs:
+            order_label += " · đơn " + order_refs
+        branch_name = payment.table.branch.name
+        if branch_name.startswith("Miêu Quán "):
+            branch_name = branch_name[len("Miêu Quán "):]
+        transactions.append({
+            "invoice_number": payment.invoice_number,
+            "provider_transaction_id": payment.provider_transaction_id,
+            "order_code": order_label,
+            "branch": branch_name,
+            "payment_method": method_label + " · tại bàn",
+            "payment_method_code": "dine-in:" + ((method_order.payment_method if method_order else "") or ""),
+            "amount": payment.amount,
+            "status": payment.get_status_display(),
+            "created_at": timezone.localtime(payment.created_at).strftime("%H:%M %d/%m/%Y"),
+            "paid_at": timezone.localtime(payment.paid_at).strftime("%H:%M %d/%m/%Y") if payment.paid_at else "",
+            "sort_created_at": payment.created_at.isoformat(),
+        })
+
+    transactions.sort(key=lambda row: row["sort_created_at"], reverse=True)
+    for payment in transactions:
+        payment.pop("sort_created_at", None)
 
     series_data = [
         {"date": date, **values}

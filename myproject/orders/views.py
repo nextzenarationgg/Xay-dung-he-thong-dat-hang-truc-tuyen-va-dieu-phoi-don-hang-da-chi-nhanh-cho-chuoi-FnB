@@ -1023,6 +1023,14 @@ def branch_table_payment(request, pk):
 
         if payment_method == DineInOrder.PaymentMethod.CASH:
             paid_at = timezone.now()
+            payment = DineInPaymentTransaction.objects.create(
+                table=table,
+                invoice_number=f"DIN-CASH-{table.pk}-{secrets.token_hex(4).upper()}",
+                amount=amount,
+                status=DineInPaymentTransaction.Status.PAID,
+                paid_at=paid_at,
+            )
+            payment.orders.set(orders)
             for order in orders:
                 order.status = DineInOrder.Status.COMPLETED
                 order.payment_method = DineInOrder.PaymentMethod.CASH
@@ -1034,7 +1042,11 @@ def branch_table_payment(request, pk):
             )
             table.status = Table.Status.EMPTY
             table.save(update_fields=("status",))
-            return JsonResponse({"ok": True, "payment_status": "paid"})
+            return JsonResponse({
+                "ok": True,
+                "payment_status": "paid",
+                "invoice_number": payment.invoice_number,
+            })
 
         order_ids = {order.pk for order in orders}
         payment = (
