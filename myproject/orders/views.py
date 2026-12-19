@@ -471,7 +471,7 @@ def update_branch_order_status(request, code):
         )
         if next_status == Order.Status.COMPLETED:
             order_filter = order_filter.filter(shipper__isnull=False)
-        order = order_filter.select_related("branch", "shipper").prefetch_related("items").first()
+        order = order_filter.first()
         if order is None:
             return JsonResponse(
                 {"error": "Đơn không thuộc chi nhánh này hoặc trạng thái đã thay đổi."},
@@ -486,6 +486,7 @@ def update_branch_order_status(request, code):
         ):
             create_cod_payment_receipt(order)
 
+    order = Order.objects.select_related("branch", "shipper").prefetch_related("items").get(pk=order.pk)
     return JsonResponse({"order": order_payload(order)})
 
 
@@ -517,8 +518,6 @@ def confirm_branch_cod_payment(request, code):
     with transaction.atomic():
         order = (
             Order.objects.select_for_update()
-            .select_related("branch", "shipper")
-            .prefetch_related("items")
             .filter(
                 code=code,
                 branch=branch,
@@ -535,6 +534,7 @@ def confirm_branch_cod_payment(request, code):
             return JsonResponse({"error": "Đơn này không thanh toán COD."}, status=400)
         payment = create_cod_payment_receipt(order)
 
+    order = Order.objects.select_related("branch", "shipper").prefetch_related("items").get(pk=order.pk)
     return JsonResponse({
         "order": order_payload(order),
         "invoice_number": payment.invoice_number,
