@@ -111,7 +111,6 @@ class CustomerOrderingApiTests(TestCase):
                 "delivery_lng": 105.8540,
                 "payment_method": "momo",
                 "note": "Gọi trước khi giao",
-                "voucher_code": "",
                 "client_total": 1,
             },
         )

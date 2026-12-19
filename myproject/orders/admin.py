@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Cart, CartItem, Order, OrderItem, PaymentTransaction, Product, ProductIngredient
+from .models import Cart, CartItem, Order, OrderItem, OrderReview, PaymentTransaction, Product, ProductIngredient
 
 # [THÊM MỚI] Tạo bảng Inline để hiển thị công thức ngay trong trang Món ăn
 class ProductIngredientInline(admin.TabularInline):
@@ -49,8 +49,15 @@ class OrderAdmin(admin.ModelAdmin):
     )
     list_filter = ("status", "payment_method", "payment_status", "created_at")
     search_fields = ("code", "recipient_name", "recipient_phone", "customer__username")
-    readonly_fields = ("code", "subtotal", "delivery_fee", "discount", "total", "created_at")
+    readonly_fields = ("code", "subtotal", "delivery_fee", "total", "created_at")
     inlines = (OrderItemInline, PaymentTransactionInline)
+
+
+@admin.register(OrderReview)
+class OrderReviewAdmin(admin.ModelAdmin):
+    list_display = ("order", "rating", "created_at")
+    search_fields = ("order__code", "order__customer__username", "comment")
+    readonly_fields = ("order", "rating", "comment", "created_at")
 
 
 class CartItemInline(admin.TabularInline):

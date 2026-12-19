@@ -4,7 +4,6 @@ import os
 import secrets
 import requests
 import secrets
-from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from urllib.parse import urlencode
@@ -24,7 +23,7 @@ from accounts.models import BranchMembership
 from branches.models import Branch, Ingredient, PurchaseLog
 from orders.services.dispatch import is_valid_vn_coords, select_best_branch
 from .models import (
-    Cart, CartItem, DispatchLog, Order, OrderItem, Product, ProductIngredient,
+    Cart, CartItem, DispatchLog, Order, OrderItem, OrderReview, Product, ProductIngredient,
     Table, DineInOrder, DineInOrderItem, PaymentTransaction,
     DineInPaymentTransaction,BranchProductAvailability,
 )
@@ -35,12 +34,6 @@ from accounts.models import BranchMembership
 from .sepay import build_checkout_data, checkout_configuration_error, valid_ipn_secret
 
 DELIVERY_FEE = 15000
-VOUCHERS = {
-    "MIEU10": {"kind": "percent", "value": 10, "maximum": 30000, "minimum": 99000, "expires": date(2026, 10, 31)},
-    "FREESHIP": {"kind": "shipping", "minimum": 120000, "expires": date(2026, 11, 15)},
-    "CHAO20": {"kind": "amount", "value": 20000, "minimum": 60000, "expires": date(2026, 12, 31)},
-    "CUOITUAN15": {"kind": "percent", "value": 15, "maximum": 45000, "minimum": 150000, "expires": date(2026, 11, 30), "weekend": True},
-}
 
 # [CHANGE] Helpers: chuẩn hóa URL ảnh Google Drive thành URL ảnh trực tiếp
 _DRIVE_FILE_RE = re.compile(r'https?://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)')
@@ -158,6 +151,10 @@ def order_payload(order):
         and order.payment_status != Order.PaymentStatus.PAID
         else order.get_status_display()
     )
+    try:
+        review = order.review
+    except OrderReview.DoesNotExist:
+        review = None
     return {
         "code": order.code,
         "status": order.status,
@@ -175,11 +172,10 @@ def order_payload(order):
         "recipient_phone": order.recipient_phone,
         "delivery_address": order.delivery_address,
         "note": order.note,
-        "voucher_code": order.voucher_code,
         "subtotal": order.subtotal,
         "delivery_fee": order.delivery_fee,
-        "discount": order.discount,
         "total": order.total,
+        "has_review": review is not None,
         "created_at": order.created_at.isoformat(),
         "branch_name": order.branch.name if order.branch_id else None,
         "accepted_at": order.accepted_at.isoformat() if order.accepted_at else None,
@@ -200,6 +196,87 @@ def order_payload(order):
             for item in order.items.all()
         ],
     }
+
+def masked_customer_identifier(customer):
+    email = (customer.email or "").strip()
+    identifier = email.partition("@")[0].strip() if "@" in email else ""
+    if not identifier:
+        identifier = (customer.username or "").strip()
+    if len(identifier) <= 2:
+        return identifier
+    return identifier[0] + "*" * (len(identifier) - 2) + identifier[-1]
+
+def review_payload(review):
+    order = review.order
+    return {
+        "order_code": order.code,
+        "reviewer": masked_customer_identifier(order.customer),
+        "rating": review.rating,
+        "comment": review.comment,
+        "created_at": review.created_at.isoformat(),
+        "items": [
+            {
+                "product_code": item.product_code,
+                "name": item.product_name,
+                "quantity": item.quantity,
+            }
+            for item in order.items.all()
+        ],
+    }
+
+@require_http_methods(["GET"])
+def product_reviews(request, product_code):
+    if not Product.objects.filter(code=product_code, is_active=True).exists():
+        return JsonResponse({"error": "Món ăn không tồn tại hoặc hiện không được bán."}, status=404)
+    reviews = (
+        OrderReview.objects.filter(order__items__product_code=product_code)
+        .select_related("order__customer")
+        .prefetch_related("order__items")
+        .distinct()
+    )
+    return JsonResponse({"reviews": [review_payload(review) for review in reviews]})
+
+@require_http_methods(["GET", "POST"])
+@customer_api
+def customer_reviews(request):
+    if request.method == "GET":
+        reviews = (
+            OrderReview.objects.filter(order__customer=request.user)
+            .select_related("order__customer")
+            .prefetch_related("order__items")
+        )
+        return JsonResponse({"reviews": [review_payload(review) for review in reviews]})
+
+    data, error = parse_json(request)
+    if error:
+        return error
+    order_code = text_value(data, "order_code")
+    comment = text_value(data, "comment")
+    rating_value = data.get("rating")
+    if isinstance(rating_value, bool):
+        return JsonResponse({"error": "Điểm đánh giá phải từ 1 đến 5 sao."}, status=400)
+    try:
+        rating = int(rating_value)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Điểm đánh giá phải từ 1 đến 5 sao."}, status=400)
+    if not 1 <= rating <= 5:
+        return JsonResponse({"error": "Điểm đánh giá phải từ 1 đến 5 sao."}, status=400)
+    if not comment:
+        return JsonResponse({"error": "Vui lòng nhập nhận xét."}, status=400)
+    if len(comment) > 1000:
+        return JsonResponse({"error": "Nhận xét không được vượt quá 1000 ký tự."}, status=400)
+    if not order_code:
+        return JsonResponse({"error": "Không tìm thấy đơn hàng cần đánh giá."}, status=400)
+
+    order = get_object_or_404(
+        Order.objects.select_related("customer").prefetch_related("items"),
+        code=order_code,
+        customer=request.user,
+    )
+    if OrderReview.objects.filter(order=order).exists():
+        return JsonResponse({"error": "Đơn hàng này đã được đánh giá."}, status=409)
+    review = OrderReview.objects.create(order=order, rating=rating, comment=comment)
+    return JsonResponse({"review": review_payload(review)}, status=201)
 
 @require_http_methods(["GET"])
 @branch_api
@@ -402,25 +479,6 @@ def update_branch_order_status(request, code):
     order = Order.objects.select_related("branch", "shipper").prefetch_related("items").get(code=code)
     return JsonResponse({"order": order_payload(order)})
 
-def calculate_discount(code, subtotal, today):
-    if not code:
-        return 0, ""
-    voucher = VOUCHERS.get(code)
-    if voucher is None:
-        raise ValueError("Mã giảm giá không hợp lệ.")
-    if today > voucher["expires"]:
-        raise ValueError("Mã giảm giá đã hết hạn.")
-    if subtotal < voucher["minimum"]:
-        raise ValueError(f"Đơn hàng chưa đạt mức tối thiểu để dùng mã {code}.")
-    if voucher.get("weekend") and today.weekday() < 5:
-        raise ValueError("Mã CUOITUAN15 chỉ áp dụng vào thứ Bảy và Chủ nhật.")
-    if voucher["kind"] == "shipping":
-        return DELIVERY_FEE, code
-    if voucher["kind"] == "amount":
-        return voucher["value"], code
-    discount = (subtotal * voucher["value"] + 50) // 100
-    return min(discount, voucher["maximum"]), code
-
 @require_http_methods(["GET"])
 @customer_api
 def cart_detail(request):
@@ -480,7 +538,6 @@ def order_list_create(request):
     recipient_phone = re.sub(r"\s+", "", text_value(data, "recipient_phone"))
     delivery_address = text_value(data, "delivery_address")
     note = text_value(data, "note")
-    voucher_code = text_value(data, "voucher_code").upper()
     payment_method = text_value(data, "payment_method")
 
     raw_lat = data.get("delivery_lat")
@@ -521,12 +578,7 @@ def order_list_create(request):
             return JsonResponse({"error": "Một món trong giỏ hiện không còn được bán."}, status=400)
 
         subtotal = sum(item.product.price * item.quantity for item in cart_items)
-        try:
-            discount, voucher_code = calculate_discount(voucher_code, subtotal, timezone.localdate())
-        except ValueError as exc:
-            return JsonResponse({"error": str(exc)}, status=400)
-
-        total = max(0, subtotal + DELIVERY_FEE - discount)
+        total = subtotal + DELIVERY_FEE
         if payment_method == Order.PaymentMethod.BANK_TRANSFER and total <= 0:
             return JsonResponse({"error": "Số tiền thanh toán phải lớn hơn 0."}, status=400)
 
@@ -539,10 +591,8 @@ def order_list_create(request):
             delivery_lat=delivery_lat,
             delivery_lng=delivery_lng,
             note=note,
-            voucher_code=voucher_code,
             subtotal=subtotal,
             delivery_fee=DELIVERY_FEE,
-            discount=discount,
             total=total,
         )
         OrderItem.objects.bulk_create([

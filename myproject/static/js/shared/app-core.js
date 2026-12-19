@@ -53,12 +53,6 @@ var ADDR={
 };
 var ST=['Chờ xác nhận','Đã xác nhận','Đang chuẩn bị','Sẵn sàng giao','Đang giao','Hoàn thành'];
 var STC=['warn','terra','terra','ok','ok','mute'];
-var VC={
- MIEU10:{t:'pct',v:10,max:30000,min:99000,d:'Giảm 10%, tối đa 30.000đ cho đơn từ 99.000đ',exp:'31.10.2026'},
- FREESHIP:{t:'ship',min:120000,d:'Miễn phí giao hàng cho đơn từ 120.000đ',exp:'15.11.2026'},
- CHAO20:{t:'amt',v:20000,min:60000,d:'Giảm 20.000đ cho đơn đầu tiên từ 60.000đ',exp:'31.12.2026'},
- CUOITUAN15:{t:'pct',v:15,max:45000,min:150000,d:'Giảm 15% vào thứ Bảy, Chủ nhật, tối đa 45.000đ',exp:'30.11.2026'}
-};
 var SHIP=[
  ['S1','Nguyễn Văn Hùng','CN01','0912 000 111'],['S2','Trần Đức Anh','CN01','0912 000 112'],['S3','Lê Thị Mai','CN01','0912 000 113'],
  ['S4','Phạm Quang Vinh','CN02','0912 000 114'],['S5','Hoàng Thế Sơn','CN02','0912 000 115'],['S6','Bùi Văn Tiến','CN03','0912 000 116'],
@@ -72,15 +66,12 @@ var RULES={wd:40,wl:35,wp:25,maxKm:8,maxPrep:60,maxLoad:90};
 var RULES0=JSON.parse(JSON.stringify(RULES));
 
 /* ================= STATE ================= */
-var S={key:PAGE_HOME,par:null,dev:false,cart:[],voucher:null,maxP:0,sort:'pop',addr:'A1',q:'',cat:'all',catHide:{},onlyAvail:false,
+var S={key:PAGE_HOME,par:null,dev:false,cart:[],maxP:0,sort:'pop',addr:'A1',q:'',cat:'all',catHide:{},onlyAvail:false,
  co:{name:'Nguyễn Minh Khôi',phone:'0912345658',email:'',note:'',pay:'cod'},dq:1,spice:2,dnote:'',accTab:'profile',
  br:'CN01',bq:'',bst:'all',bpay:'all',bsel:null,bmq:'',binvQ:'',
  aSel:'CN01',aq:'',aBr:'all',aSt:'all',aPay:'all',aLayer:null,aPc:'all',aUr:'all',auq:'',apq:'',aRange:'7',
  sample:[['d1',1],['d3',2]],sampleAddr:'A1',simN:0,feed:[],
- reviews:[
-  {no:'MQ-261009-0376',dish:'Cơm thố xá xíu',star:5,text:'Cơm nóng, xá xíu mềm, giao nhanh hơn dự kiến.',date:'09.10.2026'},
-  {no:'MQ-261005-0128',dish:'Mỳ cay hải sản',star:4,text:'Cay đúng cấp 3, mực hơi ít nhưng nước dùng ngon.',date:'05.10.2026'}],
- rv:{star:5,text:'',no:''},saved:[],defAddr:null};
+ saved:[],defAddr:null};
 
 /* ================= ENGINE ================= */
 function isAv(bid,did){return DM[did].global&&AV[bid][did]!=='off'}
@@ -111,15 +102,8 @@ function evalBranches(items,ak,R){
 function feeOf(d){return d<=3?15000:15000+Math.ceil(d-3)*4000}
 function calc(items,o){
   o=o||{};var sub=items.reduce(function(s,i){return s+DM[i[0]].p*i[1]},0);
-  var dist=o.dist==null?2:o.dist,fee=feeOf(dist),disc=0,msg='';
-  var vc=o.voucher===undefined?S.voucher:o.voucher;
-  if(vc&&VC[vc]){var v=VC[vc];
-    if(sub<v.min){msg='Cần đơn từ '+money(v.min)+' để dùng '+vc}
-    else if(v.t==='pct')disc=Math.min(Math.round(sub*v.v/100),v.max);
-    else if(v.t==='amt')disc=v.v;
-    else if(v.t==='ship'){disc=fee;}
-  }
-  return {sub:sub,fee:fee,disc:disc,msg:msg,total:Math.max(0,sub+fee-disc)};
+  var dist=o.dist==null?2:o.dist,fee=feeOf(dist);
+  return {sub:sub,fee:fee,total:sub+fee};
 }
 function prepOf(o){return o.prep||Math.round(BM[o.br].prep+8+o.items.length*2)}
 function hm(min){var m=((min%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
@@ -136,9 +120,9 @@ function buildAudit(o){
   return a;
 }
 function mkO(no,cust,tail,br,items,st,pay,ago,ak,when){
-  var d=ADDR[ak].d[br],c=calc(items,{dist:d,voucher:null});
+  var d=ADDR[ak].d[br],c=calc(items,{dist:d});
   var o={no:no,cust:cust,tel:'09•• ••• '+tail,br:br,items:items,st:st,pay:pay,ps:pay==='Tiền mặt'?(st===5?'Đã thu':'Thu khi giao'):'Đã thanh toán',
-   t:when||hm(NOW-ago),ago:ago,ak:ak,dist:d,sub:c.sub,fee:c.fee,disc:c.disc,total:c.total,note:'',ship:null,pt:ADDR[ak].pt};
+   t:when||hm(NOW-ago),ago:ago,ak:ak,dist:d,sub:c.sub,fee:c.fee,total:c.total,note:'',ship:null,pt:ADDR[ak].pt};
   o.snap=evalBranches(items,ak).map(function(r){return {id:r.b.id,ok:r.ok,score:r.score,dist:r.dist,why:r.reasons[0]||''}});
   return o;
 }

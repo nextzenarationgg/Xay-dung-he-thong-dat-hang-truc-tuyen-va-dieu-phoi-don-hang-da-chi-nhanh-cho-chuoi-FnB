@@ -1,6 +1,9 @@
 'use strict';
 /* ================= CUSTOMER MODULE ================= */
 var dbOrders=[];
+var customerReviews=[];
+var dishReviewCache={};
+var dishReviewLoading={};
 var cartSummary={count:0,subtotal:0};
 
 function apiRequest(url,method,data){
@@ -99,6 +102,34 @@ function homeDishCard(product){
   var artHtml=image?'<img src="'+image+'" style="width:100%;height:100%;object-fit:cover">':art(dish.id);
   return '<article class="dish" data-act="dish" data-id="'+dish.id+'" tabindex="0"><div class="art">'+artHtml+'</div><div class="db"><div class="dn">'+esc(dish.n)+'</div><div class="ds">'+esc(dish.sub)+'</div><div class="dr"><span class="price">'+money(dish.p)+'</span><button class="btn sm" data-act="add" data-id="'+dish.id+'">+ Thêm</button></div></div></article>';
 }
+function dishReviewsHtml(code){
+  var reviews=dishReviewCache[code];
+  var content;
+  if(reviews===undefined){
+    content='<div class="empty">Đang tải đánh giá...</div>';
+  }else if(!reviews.length){
+    content='<div class="empty">Món này chưa có đánh giá.</div>';
+  }else{
+    content='<div class="col" style="gap:12px">'+reviews.map(function(review){
+      var items=(review.items||[]).map(function(item){return esc(item.name)+' × '+item.quantity}).join(' · ');
+      return '<article class="plate"><b>'+esc(review.reviewer)+'</b><div class="mono dim" style="font-size:12px;margin-top:5px">'+items+'</div><div class="stars" aria-label="'+review.rating+' trên 5 sao" style="margin-top:8px">'+'★'.repeat(review.rating)+'<span style="opacity:.25">'+'★'.repeat(5-review.rating)+'</span></div><p style="margin-top:7px;white-space:pre-wrap">'+esc(review.comment)+'</p><div class="mono dim" style="font-size:11px;margin-top:8px">'+esc(new Date(review.created_at).toLocaleDateString('vi-VN'))+'</div></article>';
+    }).join('')+'</div>';
+  }
+  return '<section class="sec"><div class="sech"><h2 class="h2">Đánh giá <span class="it">món ăn</span></h2><hr class="foil"></div>'+content+'</section>';
+}
+function loadDishReviews(code){
+  if(dishReviewCache[code]!==undefined||dishReviewLoading[code])return;
+  dishReviewLoading[code]=true;
+  apiRequest('/api/products/'+encodeURIComponent(code)+'/reviews/','GET').then(function(payload){
+    dishReviewCache[code]=Array.isArray(payload.reviews)?payload.reviews:[];
+    delete dishReviewLoading[code];
+    if(S.key==='dish'&&S.par===code)render();
+  }).catch(function(){
+    dishReviewCache[code]=[];
+    delete dishReviewLoading[code];
+    if(S.key==='dish'&&S.par===code)render();
+  });
+}
 function reportApiError(error){toast(error.message||'Không thể kết nối máy chủ. Vui lòng thử lại.')}
 function submitSePayCheckout(checkout){
   if(!checkout||!checkout.action||!checkout.fields)throw new Error('Không nhận được dữ liệu thanh toán QR.');
@@ -116,9 +147,9 @@ function startSePayPayment(orderCode){
 }
 function custNav(){
   var g={dish:'menu',cart:'cart',checkout:'cart'}[S.key]||S.key;
-  var it=[['home','Trang chủ'],['menu','Thực đơn'],['orders','Đơn hàng của tôi'],['offers','Ưu đãi'],['account','Tài khoản']];
+  var it=[['home','Trang chủ'],['menu','Thực đơn'],['orders','Đơn hàng của tôi'],['account','Tài khoản']];
   var authenticated=isCustomerAuthenticated();
-  if(!authenticated)it=it.filter(function(x){return x[0]!=='orders'&&x[0]!=='offers'});
+  if(!authenticated)it=it.filter(function(x){return x[0]!=='orders'});
   return '<nav class="cnav" aria-label="Điều hướng khách hàng">'+it.map(function(x){return '<button class="'+(g===x[0]?'on':'')+'" data-act="go" data-k="'+x[0]+'">'+x[1]+'</button>'}).join('')+(authenticated?'<button class="cartb'+(g==='cart'?' on':'')+'" data-act="go" data-k="cart">Giỏ hàng <span class="badge">'+cartSummary.count+'</span></button>':'')+'</nav>';
 }
 
@@ -196,7 +227,7 @@ function filtered(){
 function miniCart(){
   return '<aside class="mcart plate" aria-label="Giỏ hàng"><div class="row" style="margin-bottom:6px"><b class="h3">Giỏ hàng</b><span class="badge right">'+cartSummary.count+'</span></div>'+
   (S.cart.length?S.cart.map(function(i){var d=DM[i[0]];return '<div class="ml"><span>'+esc(d.n)+'</span><b class="mono nw">'+money(d.p*i[1])+'</b><div class="q"><button data-act="dec" data-id="'+d.id+'" aria-label="Giảm">−</button><span>'+i[1]+'</span><button data-act="inc" data-id="'+d.id+'" aria-label="Tăng">+</button></div></div>'}).join('')+
-   '<div class="tot" style="margin-top:8px"><span class="dim">Tạm tính</span><b class="mono">'+money(cartSummary.subtotal)+'</b></div><div class="mono dim" style="font-size:11.5px;margin-bottom:12px">Phí giao và ưu đãi được máy chủ tính khi đặt hàng</div><button class="btn terra blk" data-act="go" data-k="cart">Xem giỏ hàng →</button>':'<div class="empty" style="margin-top:10px">Chưa có món nào. Chọn món bên trái để bắt đầu.</div>')+'</aside>';
+   '<div class="tot" style="margin-top:8px"><span class="dim">Tạm tính</span><b class="mono">'+money(cartSummary.subtotal)+'</b></div><div class="mono dim" style="font-size:11.5px;margin-bottom:12px">Phí giao và tổng tiền được máy chủ tính khi đặt hàng</div><button class="btn terra blk" data-act="go" data-k="cart">Xem giỏ hàng →</button>':'<div class="empty" style="margin-top:10px">Chưa có món nào. Chọn món bên trái để bắt đầu.</div>')+'</aside>';
 }
 V.menu={dj:['/thuc-don/','customer/menu.html','MenuListView'],html:function(){
   var l=filtered(),cnt={all:D.length};CATS.forEach(function(c){cnt[c[0]]=D.filter(function(d){return d.c===c[0]}).length});
@@ -233,8 +264,8 @@ V.dish={dj:['/thuc-don/<slug:dish>/','customer/dish_detail.html','DishDetailView
   (d.c==='my'?'<div class="fld"><label>Cấp độ cay</label><div class="spice">'+[0,1,2,3,4,5,6,7].map(function(i){return '<button class="'+(S.spice===i?'on':'')+'" data-act="spice" data-i="'+i+'">'+i+'</button>'}).join('')+'</div></div>':'')+
   '<div class="fld"><label for="dn">Ghi chú cho bếp</label><textarea id="dn" class="in" data-in="dnote" placeholder="Ví dụ: ít hành, không rau mùi">'+esc(S.dnote)+'</textarea></div>'+
   '<div class="row"><div class="q"><button data-act="dq" data-v="-1" aria-label="Giảm">−</button><span>'+S.dq+'</span><button data-act="dq" data-v="1" aria-label="Tăng">+</button></div><button class="btn terra grow" data-act="addq" data-id="'+d.id+'"'+(off?' disabled':'')+'>Thêm vào giỏ · '+money(d.p*S.dq)+'</button></div></div></div>'+
-  '<section class="sec"><div class="sech"><h2 class="h2">Thường gọi <span class="it">kèm</span></h2><hr class="foil"></div><div class="dgrid" style="max-width:760px">'+rel.map(dishCard).join('')+'</div></section>';
-}};
+   '<section class="sec"><div class="sech"><h2 class="h2">Thường gọi <span class="it">kèm</span></h2><hr class="foil"></div><div class="dgrid" style="max-width:760px">'+rel.map(dishCard).join('')+'</div></section>'+dishReviewsHtml(d.id);
+},after:function(){loadDishReviews(S.par||D[0].id)}};
 INP.dnote=function(v){S.dnote=v};
 ACT.spice=function(d){S.spice=+d.i;render()};
 ACT.dq=function(d){S.dq=clamp(S.dq+ +d.v,1,20);render()};
@@ -246,28 +277,15 @@ ACT.addq=function(d){if(!isCustomerAuthenticated()){go('account');return}var x=D
 S.inote={};
 
 /* ================= CUSTOMER: CART ================= */
-S.vin='';
-function applyV(code){
-  code=String(code||'').trim().toUpperCase();
-  S.voucher=code||null;S.vin='';
-  toast(code?'Mã sẽ được máy chủ kiểm tra khi đặt hàng.':'Đã bỏ mã giảm giá');
-  render();
-}
 V.cart={dj:['/gio-hang/','customer/cart.html','CartView'],html:function(){
   if(!S.cart.length)return ph('Giỏ hàng','Giỏ hàng <span class="it">đang trống</span>')+'<div class="empty">Bạn chưa chọn món nào.<br><br><button class="btn terra" data-act="go" data-k="menu">Chọn món →</button></div>';
   var lines=S.cart.map(function(i){var d=DM[i[0]],image=productImageSrc(d.image_url);var visual=image?'<img src="'+image+'" alt="'+esc(d.n)+'" loading="lazy">':'<span class="cap">Ch&#432;a c&#243; &#7843;nh</span>';return '<div class="cl2"><div class="art">'+visual+'</div><div style="min-width:0"><b>'+esc(d.n)+'</b><div class="dim" style="font-size:12.5px">'+money(d.p)+' / phần'+(S.inote[d.id]?' · '+esc(S.inote[d.id]):'')+'</div></div><div class="q"><button data-act="dec" data-id="'+d.id+'" aria-label="Giảm">−</button><span>'+i[1]+'</span><button data-act="inc" data-id="'+d.id+'" aria-label="Tăng">+</button></div><b class="mono nw">'+money(d.p*i[1])+'</b><button class="chip" data-act="rm" data-id="'+d.id+'">Xóa</button></div>'}).join('');
-  var vl=S.voucher&&VC[S.voucher];
   return ph('Giỏ hàng · '+cartSummary.count+' món','Kiểm tra lại <span class="it">trước khi đặt</span>')+
   '<div class="two"><section>'+lines+'<div class="row" style="margin-top:18px"><button class="btn ghost sm" data-act="go" data-k="menu">← Chọn thêm món</button></div></section>'+
-  '<aside class="plate"><div class="fld"><label for="vc">Mã giảm giá</label><div class="row" style="flex-wrap:nowrap"><input id="vc" class="in" data-in="vin" value="'+esc(S.vin)+'" placeholder="Nhập mã, ví dụ MIEU10"><button class="btn" data-act="applyv">Áp dụng</button></div></div>'+
-  '<div class="row" style="margin:10px 0 14px">'+Object.keys(VC).map(function(k){return '<button class="chip'+(S.voucher===k?' on':'')+'" data-act="usev" data-c="'+k+'">'+k+'</button>'}).join('')+'</div>'+
-  (vl?'<div class="mono dim" style="font-size:12px;margin-bottom:10px">'+esc(vl.d)+'<br>Mã được máy chủ kiểm tra khi đặt hàng.</div>':(S.voucher?'<div class="mono dim" style="font-size:12px;margin-bottom:10px">Mã '+esc(S.voucher)+' sẽ được máy chủ kiểm tra khi đặt hàng.</div>':''))+
+  '<aside class="plate">'+
   '<div class="tot"><span class="dim">Tạm tính</span><b class="mono">'+money(cartSummary.subtotal)+'</b></div>'+
-  '<p class="mono dim" style="font-size:11.5px;margin:10px 0 16px">Phí giao, ưu đãi và tổng tiền được máy chủ tính khi tạo đơn.</p><button class="btn terra blk" data-act="go" data-k="checkout">Tiến hành thanh toán →</button></aside></div>';
+  '<p class="mono dim" style="font-size:11.5px;margin:10px 0 16px">Phí giao và tổng tiền được máy chủ tính khi tạo đơn.</p><button class="btn terra blk" data-act="go" data-k="checkout">Tiến hành thanh toán →</button></aside></div>';
 }};
-INP.vin=function(v){S.vin=v};
-ACT.applyv=function(){applyV(S.vin||($('#vc')&&$('#vc').value))};
-ACT.usev=function(d){applyV(d.c)};
 
 /* ================= CUSTOMER: CHECKOUT ================= */
 V.checkout={dj:['/dat-hang/','customer/checkout.html','POST /api/orders/'],html:function(){
@@ -316,7 +334,7 @@ V.checkout={dj:['/dat-hang/','customer/checkout.html','POST /api/orders/'],html:
   '<div class="fld"><label for="cnote">Ghi chú cho đơn</label><textarea id="cnote" class="in" data-in="co_note" placeholder="Ví dụ: gọi trước khi đến, để hàng ở bảo vệ">'+esc(S.co.note)+'</textarea></div>'+
   '<div><div class="cap" style="margin-bottom:10px">Phương thức thanh toán</div><div class="pay">'+pay+'</div></div></section>'+
   '<aside class="col"><div class="plate"><div class="cap" style="margin-bottom:8px">Đơn của bạn</div>'+S.cart.map(function(i){return '<div class="il"><span>'+esc(DM[i[0]].n)+' <span class="dim">× '+i[1]+'</span></span><b class="mono">'+money(DM[i[0]].p*i[1])+'</b></div>'}).join('')+
-  '<div class="tot" style="margin-top:8px"><span class="dim">Tạm tính</span><b class="mono">'+money(cartSummary.subtotal)+'</b></div><p class="mono dim" style="font-size:11.5px;margin-top:10px">Phí giao, ưu đãi và tổng tiền sẽ do máy chủ xác nhận.</p></div>'+
+  '<div class="tot" style="margin-top:8px"><span class="dim">Tạm tính</span><b class="mono">'+money(cartSummary.subtotal)+'</b></div><p class="mono dim" style="font-size:11.5px;margin-top:10px">Phí giao và tổng tiền sẽ do máy chủ xác nhận.</p></div>'+
   '<button class="btn terra blk" data-act="place" style="padding:16px">Xác nhận đặt hàng →</button>'+
   '</aside></div>';
 }};
@@ -609,10 +627,10 @@ ACT.place=function(){
   apiRequest('/api/orders/','POST',{
     recipient_name:S.co.name,recipient_phone:S.co.phone,
     delivery_address:S.co.address,delivery_lat:S.co.lat,delivery_lng:S.co.lng,
-    note:S.co.note,payment_method:S.co.pay,voucher_code:S.voucher||''
+    note:S.co.note,payment_method:S.co.pay
   }).then(function(payload){
     dbOrders.unshift(payload.order);
-    S.cart=[];cartSummary={count:0,subtotal:0};S.voucher=null;S.inote={};
+    S.cart=[];cartSummary={count:0,subtotal:0};S.inote={};
     S.co.address='';S.co.searchQuery='';S.co.suggestions=[];
     S.co.lat=null;S.co.lng=null;
     var branchMsg=payload.order.branch_name?(' · Bếp: '+payload.order.branch_name):' · Đơn vào hàng chờ (ngoài bán kính 10km)';
@@ -676,17 +694,53 @@ ACT.dismissDispatch=function(){
 };
 
 /* ================= CUSTOMER: ORDERS ================= */
-function myOrders(){return orders.filter(function(o){return o.cust==='Nguyễn Minh Khôi'})}
 V.orders={dj:['/don-hang/','customer/order_list.html','OrderListView'],html:function(){
   var content=dbOrders.length?'<div class="col" style="gap:18px">'+dbOrders.map(function(order){
     var lines=order.items.map(function(item){return esc(item.name)+' × '+item.quantity+(item.note?' · '+esc(item.note):'')}).join(', ');
-    var statusClass=order.status==='completed'?'ok':'terra';
+    var awaitingQrPayment=order.payment_method==='qr'&&order.payment_status!=='paid';
+    var statusClass=order.status==='completed'&&!awaitingQrPayment?'ok':'terra';
     var retryPayment=order.payment_method==='qr'&&order.payment_status!=='paid'?'<button class="btn ghost sm" data-act="retryPayment" data-code="'+esc(order.code)+'">Thanh toán QR / thử lại</button>':'';
-    return '<article class="plate"><div class="row" style="align-items:flex-start"><div class="grow" style="min-width:200px"><div class="row" style="gap:10px"><b class="num" style="font-size:22px">'+esc(order.code)+'</b>'+pill(esc(order.status_label),statusClass)+'</div><div class="mono dim" style="font-size:12px;margin:6px 0 10px">'+esc(new Date(order.created_at).toLocaleString('vi-VN'))+'</div><div style="font-size:14px">'+lines+'</div><div class="dim" style="font-size:13px;margin-top:8px">'+esc(order.delivery_address)+'</div></div><div class="tr"><div class="num" style="font-size:26px">'+money(order.total)+'</div><div class="mono dim" style="font-size:12px;margin-top:4px">'+esc(order.payment_method_label)+'</div></div></div><div class="mono dim" style="font-size:12px;margin-top:12px">Phí giao '+money(order.delivery_fee)+' · Giảm '+money(order.discount)+' · Thanh toán: '+esc(order.payment_status_label||order.payment_status||'Chờ thanh toán')+'</div>'+retryPayment+'</article>';
+    var canReview=order.status==='completed'&&!awaitingQrPayment;
+    var reviewButton=canReview?(order.has_review?'<button class="btn ghost sm" type="button" disabled>Đã đánh giá</button>':'<button class="btn terra sm" type="button" data-act="reviewOrder" data-code="'+esc(order.code)+'">Đánh giá</button>'):'';
+    return '<article class="plate">'+
+      '<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:200px"><div class="row" style="gap:10px"><b class="num" style="font-size:22px">'+esc(order.code)+'</b>'+pill(esc(order.status_label),statusClass)+'</div><div class="mono dim" style="font-size:12px;margin:6px 0 10px">'+esc(new Date(order.created_at).toLocaleString('vi-VN'))+'</div><div style="font-size:14px">'+lines+'</div><div class="dim" style="font-size:13px;margin-top:8px">'+esc(order.delivery_address)+'</div></div><div class="tr"><div class="num" style="font-size:26px">'+money(order.total)+'</div><div class="mono dim" style="font-size:12px;margin-top:4px">'+esc(order.payment_method_label)+'</div></div></div>'+
+      '<div class="mono dim" style="font-size:12px;margin-top:12px">Phí giao '+money(order.delivery_fee)+' · Thanh toán: '+esc(order.payment_status_label||order.payment_status||'Chờ thanh toán')+'</div>'+retryPayment+
+      (reviewButton?'<div class="row" style="justify-content:flex-end;margin-top:12px">'+reviewButton+'</div>':'')+'</article>';
   }).join('')+'</div>':'<div class="empty">Bạn chưa có đơn hàng nào.<br><br><button class="btn terra" data-act="go" data-k="menu">Chọn món →</button></div>';
   return ph('Lịch sử · '+dbOrders.length+' đơn','Đơn hàng <span class="it">của tôi</span>')+content;
 }};
 ACT.retryPayment=function(d){startSePayPayment(d.code).catch(reportApiError)};
+ACT.reviewOrder=function(d){
+  var order=dbOrders.filter(function(item){return item.code===d.code})[0];
+  if(!order||order.has_review)return;
+  S.layer={k:'review',order:order,rating:5,comment:'',saving:false};
+  renderLayer();
+};
+ACT.reviewStar=function(d){if(S.layer&&S.layer.k==='review'){S.layer.rating=+d.i;renderLayer()}};
+INP.reviewComment=function(v){if(S.layer&&S.layer.k==='review')S.layer.comment=v};
+ACT.submitReview=function(){
+  var layer=S.layer;
+  if(!layer||layer.k!=='review'||layer.saving)return;
+  var comment=String(layer.comment||'').trim();
+  if(!comment){toast('Hãy nhập nhận xét cho đơn hàng');return}
+  layer.saving=true;renderLayer();
+  apiRequest('/api/customer/reviews/','POST',{
+    order_code:layer.order.code,rating:layer.rating,comment:comment
+  }).then(function(payload){
+    var review=payload.review;
+    customerReviews.unshift(review);
+    var savedOrder=dbOrders.filter(function(item){return item.code===layer.order.code})[0];
+    if(savedOrder)savedOrder.has_review=true;
+    (review.items||[]).forEach(function(item){
+      delete dishReviewCache[item.product_code];
+      delete dishReviewLoading[item.product_code];
+    });
+    S.layer=null;renderLayer();render();toast('Cảm ơn bạn đã gửi đánh giá');
+  }).catch(function(error){
+    if(S.layer===layer){layer.saving=false;renderLayer()}
+    reportApiError(error);
+  });
+};
 
 function upsertCustomerOrder(order){
   var index=dbOrders.findIndex(function(item){return item.code===order.code});
@@ -713,28 +767,12 @@ function handleSePayReturn(){
     toast(sepayReturnResult==='cancel'?'Bạn đã hủy thanh toán. Có thể thử lại từ đơn hàng.':'Thanh toán chưa hoàn tất. Bạn có thể thử lại từ đơn hàng.');
   }
 }
-ACT.torev=function(d){S.accTab='reviews';S.rv.no=d.no;go('account')};
-
-/* ================= CUSTOMER: OFFERS ================= */
-function voucherCard(k){
-  var v=VC[k],on=S.voucher===k;
-  return '<div class="vch"><div class="l"><div class="code">'+k+'</div><p style="margin:8px 0 6px">'+esc(v.d)+'</p><span class="cap">Hạn dùng '+v.exp+'</span></div><div class="r"><button class="btn'+(on?' ghost':' terra')+' sm blk" data-act="usev2" data-c="'+k+'">'+(on?'Đang chọn':'Dùng mã')+'</button><button class="btn ghost sm blk" data-act="copyv" data-c="'+k+'">Sao chép</button></div></div>';
-}
-V.offers={dj:['/uu-dai/','customer/offers.html','OfferListView'],html:function(){
-  return ph('Ưu đãi · '+Object.keys(VC).length+' mã khả dụng','Mã giảm giá <span class="it">dành cho bạn</span>')+
-  '<div class="bento" style="margin-bottom:28px"><div class="plate terra s7"><div class="cap">Đang diễn ra</div><h2 class="h2" style="margin:8px 0">Miễn phí giao cho đơn từ 120.000đ</h2><p style="opacity:.9;max-width:50ch">Áp dụng với mọi chi nhánh, tới hết 15.11.2026. Dùng mã FREESHIP ở giỏ hàng.</p></div><div class="plate s5"><div class="cap">Điểm tích lũy</div><div class="num" style="font-size:54px;margin:8px 0">1.280</div><div class="meter terra"><i style="width:64%"></i></div><p class="mono dim" style="font-size:12px;margin-top:8px">Còn 720 điểm để lên hạng Mèo Vàng</p></div></div>'+
-  '<div class="bento">'+Object.keys(VC).map(function(k){return '<div class="s6">'+voucherCard(k)+'</div>'}).join('')+'</div>';
-}};
-ACT.usev2=function(d){S.voucher=d.c;toast('Đã chọn mã '+d.c+', sẽ áp dụng ở giỏ hàng');render()};
-ACT.copyv=function(d){try{navigator.clipboard.writeText(d.c).then(function(){toast('Đã sao chép '+d.c)},function(){toast('Mã của bạn: '+d.c)})}catch(e){toast('Mã của bạn: '+d.c)}};
-
 /* ================= CUSTOMER: ACCOUNT ================= */
-V.account={dj:['/tai-khoan/','customer/account.html','AccountView (tabs: ?tab=profile|addresses|reviews|codes)'],html:function(){
-  var tabs=[['profile','Hồ sơ'],['addr','Địa chỉ đã lưu'],['reviews','Đánh giá'],['codes','Mã giảm giá']];
+V.account={dj:['/tai-khoan/','customer/account.html','AccountView (tabs: ?tab=profile|addresses|reviews)'],html:function(){
+  var tabs=[['profile','Hồ sơ'],['addr','Địa chỉ đã lưu'],['reviews','Đã đánh giá']];
   var body='';
   if(S.accTab==='profile'){
-    body='<div class="bento"><div class="plate s7"><div class="f2"><div class="fld"><label for="pn">Họ và tên</label><input id="pn" class="in" value="'+esc(S.co.name)+'" data-in="co_name"></div><div class="fld"><label for="pp">Số điện thoại</label><input id="pp" class="in" value="'+esc(S.co.phone)+'" data-in="co_phone"></div><div class="fld" style="grid-column:1/-1"><label for="pe">Email</label><input id="pe" class="in" value="'+esc(S.co.email)+'"></div></div><div class="row" style="margin-top:18px;justify-content:space-between"><button class="btn terra" data-act="saveprof">Lưu thay đổi</button><button class="btn terra" type="submit" form="customer-logout-form">Đăng xuất</button></div></div>'+
-     '<div class="plate ink s5"><div class="cap">Hạng thành viên</div><div class="num" style="font-size:44px;margin:8px 0">Mèo Bạc</div><p style="opacity:.8;font-size:13.5px">14 đơn đã hoàn thành · 1.280 điểm. Mỗi 1.000đ chi tiêu được 1 điểm.</p></div></div>';
+    body='<div class="bento"><div class="plate s12"><div class="f2"><div class="fld"><label for="pn">Họ và tên</label><input id="pn" class="in" value="'+esc(S.co.name)+'" data-in="co_name"></div><div class="fld"><label for="pp">Số điện thoại</label><input id="pp" class="in" value="'+esc(S.co.phone)+'" data-in="co_phone"></div><div class="fld" style="grid-column:1/-1"><label for="pe">Email</label><input id="pe" class="in" value="'+esc(S.co.email)+'"></div></div><div class="row" style="margin-top:18px;justify-content:space-between"><button class="btn terra" data-act="saveprof">Lưu thay đổi</button><button class="btn terra" type="submit" form="customer-logout-form">Đăng xuất</button></div></div></div>';
   }else if(S.accTab==='addr'){
     if(S.co.address===undefined)S.co.address='';
     if(S.co.searchQuery===undefined)S.co.searchQuery='';
@@ -746,11 +784,10 @@ V.account={dj:['/tai-khoan/','customer/account.html','AccountView (tabs: ?tab=pr
      '<div id="addr-display" style="margin-top:0;padding:10px 12px;background:#f0f9f0;border:1px solid #c8e6c8;border-radius:8px;font-size:13.5px;'+(S.co.address?'':'display:none')+'"><div style="display:flex;align-items:flex-start;gap:8px"><span style="color:#2e7d32;font-size:16px;flex:none">&#10003;</span><div style="flex:1;min-width:0"><div style="font-weight:600;color:#1b5e20;font-size:12px;margin-bottom:2px">&#272;&#7883;a ch&#7881; &#273;&#227; ch&#7885;n</div><div id="checkout-address" style="color:#333">'+esc(S.co.address||'')+'</div></div></div></div>'+
      '<button class="chip" type="button" data-act="usemylocation">&#128205; V&#7883; tr&#237; hi&#7879;n t&#7841;i</button><div id="checkout-map" style="height:300px;border-radius:12px;overflow:hidden;border:1px solid rgba(0,0,0,.12);position:relative;z-index:1"></div><button class="btn terra" data-act="addaddr">L&#432;u &#273;&#7883;a ch&#7881;</button></div></div></div>';
   }else if(S.accTab==='reviews'){
-    var done=myOrders().filter(function(o){return o.st===5});
-    body='<div class="bento"><div class="s7 col">'+S.reviews.map(function(r){return '<div class="plate"><div class="row"><b>'+esc(r.dish)+'</b><span class="stars">'+'★'.repeat(r.star)+'<span style="opacity:.3">'+'★'.repeat(5-r.star)+'</span></span><span class="mono dim right" style="font-size:12px">'+r.date+'</span></div><p style="margin-top:8px">'+esc(r.text)+'</p><div class="mono dim" style="font-size:11.5px;margin-top:8px">Đơn '+r.no+'</div></div>'}).join('')+'</div>'+
-     '<div class="plate s5"><div class="cap" style="margin-bottom:12px">Viết đánh giá</div><div class="col"><div class="fld"><label for="rn">Đơn đã hoàn thành</label><select id="rn" class="in" data-in="rv_no">'+done.map(function(o){return '<option value="'+o.no+'"'+(S.rv.no===o.no?' selected':'')+'>'+o.no+' · '+esc(DM[o.items[0][0]].n)+'</option>'}).join('')+'</select></div><div class="fld"><label>Điểm</label><div class="spice">'+[1,2,3,4,5].map(function(i){return '<button class="'+(S.rv.star===i?'on':'')+'" data-act="rvstar" data-i="'+i+'">'+i+' ★</button>'}).join('')+'</div></div><div class="fld"><label for="rt">Nhận xét</label><textarea id="rt" class="in" data-in="rv_text" placeholder="Món ăn, thời gian giao, đóng gói…">'+esc(S.rv.text)+'</textarea></div><button class="btn terra" data-act="sendrv">Gửi đánh giá</button></div></div></div>';
-  }else{
-    body='<div class="bento">'+Object.keys(VC).map(function(k){return '<div class="s6">'+voucherCard(k)+'</div>'}).join('')+'</div>';
+    body=customerReviews.length?'<div class="col" style="gap:14px">'+customerReviews.map(function(review){
+      var items=(review.items||[]).map(function(item){return esc(item.name)+' × '+item.quantity}).join(' · ');
+      return '<article class="plate"><div class="row"><b>Đơn '+esc(review.order_code)+'</b><span class="stars">'+'★'.repeat(review.rating)+'<span style="opacity:.25">'+'★'.repeat(5-review.rating)+'</span></span></div><div class="mono dim" style="font-size:12px;margin-top:7px">'+items+'</div><p style="margin-top:8px;white-space:pre-wrap">'+esc(review.comment)+'</p><div class="mono dim" style="font-size:11px;margin-top:8px">'+esc(new Date(review.created_at).toLocaleDateString('vi-VN'))+'</div></article>';
+    }).join('')+'</div>':'<div class="empty">Bạn chưa gửi đánh giá nào.</div>';
   }
   return ph('Tài khoản · '+esc(S.co.name),'Của <span class="it">bạn</span>')+'<div class="tabs" role="tablist">'+tabs.map(function(t){return '<button class="'+(S.accTab===t[0]?'on':'')+'" role="tab" data-act="acctab" data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+body;
 }};
@@ -785,14 +822,6 @@ ACT.addaddr=function(){
   }).catch(reportApiError);
 };
 ACT.manageAddresses=function(){S.accTab='addr';go('account')};
-INP.rv_no=function(v){S.rv.no=v};INP.rv_text=function(v){S.rv.text=v};
-ACT.rvstar=function(d){S.rv.star=+d.i;render()};
-ACT.sendrv=function(){
-  var no=S.rv.no||($('#rn')&&$('#rn').value);if(!no){toast('Chưa có đơn hoàn thành để đánh giá');return}
-  if(!S.rv.text.trim()){toast('Hãy viết vài dòng nhận xét');return}
-  var o=oBy(no);S.reviews.unshift({no:no,dish:DM[o.items[0][0]].n,star:S.rv.star,text:S.rv.text.trim(),date:'12.10.2026'});S.rv={star:5,text:'',no:''};toast('Cảm ơn bạn đã đánh giá');render();
-};
-
 var customerDataNode=document.getElementById('customer-data');
 if(customerDataNode){
   var customerData=JSON.parse(customerDataNode.textContent);
@@ -810,6 +839,7 @@ if(isCustomerAuthenticated()){
   startupRequests.push(apiRequest('/api/customer/addresses/','GET').catch(function(error){reportApiError(error);return {addresses:[]}}));
   startupRequests.push(apiRequest('/api/cart/','GET'));
   startupRequests.push(apiRequest('/api/orders/','GET'));
+  startupRequests.push(apiRequest('/api/customer/reviews/','GET').catch(function(error){reportApiError(error);return {reviews:[]}}));
 }
 Promise.all(startupRequests).then(function(results){
   applyCatalog(results[0].products);
@@ -817,6 +847,7 @@ Promise.all(startupRequests).then(function(results){
     syncSavedAddresses(results[1]);
     syncCart(results[2]);
     dbOrders=results[3].orders;
+    customerReviews=results[4].reviews;
   }
   initApp();
   handleSePayReturn();
@@ -923,6 +954,23 @@ if(document.readyState==='loading'){
 }else{
   setupMapObserver();
 }
+
+/* ================= CUSTOMER REVIEW MODAL ================= */
+LAY.review=function(layer){
+  var order=layer.order;
+  var items=(order.items||[]).map(function(item){return esc(item.name)+' × '+item.quantity}).join(' · ');
+  var ratingButtons=[1,2,3,4,5].map(function(i){
+    return '<button type="button" class="'+(layer.rating>=i?'on':'')+'" data-act="reviewStar" data-i="'+i+'" aria-label="'+i+' sao">★</button>';
+  }).join('');
+  return '<div class="ovl" data-act="closeLayer"></div>'+
+    '<div class="mdl" role="dialog" aria-modal="true" aria-labelledby="review-title">'+
+    '<div class="row" style="justify-content:space-between;margin-bottom:14px"><h2 class="h2" id="review-title">Đánh giá đơn '+esc(order.code)+'</h2><button type="button" class="chip" data-act="closeLayer" aria-label="Đóng">×</button></div>'+
+    '<div class="plate flat" style="margin-bottom:16px"><div class="cap">Món trong đơn</div><div style="margin-top:6px">'+items+'</div></div>'+
+    '<div class="fld"><label>Điểm</label><div class="spice">'+ratingButtons+'</div><div class="mono dim" style="font-size:11px;margin-top:5px">'+layer.rating+' / 5 sao</div></div>'+
+    '<div class="fld"><label for="review-comment">Nhận xét</label><textarea id="review-comment" class="in" data-in="reviewComment" maxlength="1000" rows="5" placeholder="Chia sẻ cảm nhận về món ăn">'+esc(layer.comment||'')+'</textarea></div>'+
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" data-act="closeLayer">Hủy</button><button type="button" class="btn terra" data-act="submitReview"'+(layer.saving?' disabled':'')+'>'+(layer.saving?'Đang gửi…':'Gửi đánh giá')+'</button></div>'+
+    '</div>';
+};
 
 /* ================= DISPATCH OVERLAY (Giao diện mới) ================= */
 LAY.dispatch=function(layer){

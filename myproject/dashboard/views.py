@@ -257,7 +257,7 @@ def api_admin_orders(request):
             "lat": float(o.delivery_lat) if o.delivery_lat else 21.0285,
             "lng": float(o.delivery_lng) if o.delivery_lng else 105.8542,
             "address": o.delivery_address,
-            "sub": o.subtotal, "fee": o.delivery_fee, "disc": o.discount, "total": o.total,
+            "sub": o.subtotal, "fee": o.delivery_fee, "total": o.total,
             "note": o.note, "ship": o.shipper.username if o.shipper else None,
             "pt": [150, 272], "snap": snap, "audit": audit
         })

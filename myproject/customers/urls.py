@@ -23,6 +23,8 @@ urlpatterns = [
     path("api/cart/", order_views.cart_detail, name="cart_detail"),
     path("api/cart/items/<str:product_code>/", order_views.cart_item, name="cart_item"),
     path("api/orders/", order_views.order_list_create, name="order_list_create"),
+    path("api/customer/reviews/", order_views.customer_reviews, name="customer_reviews"),
+    path("api/products/<str:product_code>/reviews/", order_views.product_reviews, name="product_reviews"),
     path(
         "api/customer/addresses/",
         customer_views.customer_addresses,

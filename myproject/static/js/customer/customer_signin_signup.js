@@ -6,8 +6,8 @@ var cat=function(){return '<svg viewBox="0 0 120 120" aria-hidden="true"><use hr
 var AREAS=['Quận Cầu Giấy','Quận Ba Đình','Quận Từ Liêm','Quận Đống Đa','Quận Thanh Xuân'];
 var S={tab:document.body.dataset.authTab||'login'};
 var HEAD={
- login:['Chào mừng trở lại','Về lại <span class="it">bếp của bạn</span>','Đăng nhập để đặt món, theo dõi đơn và dùng mã giảm giá đã lưu.'],
- register:['Tạo tài khoản mới','Gia nhập <span class="it">Miêu Quán</span>','Một tài khoản dùng cho cả 5 chi nhánh. Đơn đầu tiên được tặng mã giảm 20.000đ.'],
+ login:['Chào mừng trở lại','Về lại <span class="it">bếp của bạn</span>','Đăng nhập để đặt món và theo dõi đơn hàng của bạn.'],
+ register:['Tạo tài khoản mới','Gia nhập <span class="it">Miêu Quán</span>','Một tài khoản dùng cho cả 5 chi nhánh. Lưu địa chỉ để đặt món thuận tiện hơn.'],
  forgot:['Quên mật khẩu','Lấy lại <span class="it">quyền vào bếp</span>','Nhập email đã đăng ký để tiếp tục.']
 };
 function fld(id,label,type,o){

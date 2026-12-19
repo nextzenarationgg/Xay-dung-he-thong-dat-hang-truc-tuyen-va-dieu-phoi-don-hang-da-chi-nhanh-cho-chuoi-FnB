@@ -130,10 +130,8 @@ class Order(models.Model):
     delivery_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     delivery_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     note = models.CharField(max_length=500, blank=True)
-    voucher_code = models.CharField(max_length=30, blank=True)
     subtotal = models.PositiveBigIntegerField()
     delivery_fee = models.PositiveBigIntegerField()
-    discount = models.PositiveBigIntegerField(default=0)
     total = models.PositiveBigIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -142,6 +140,28 @@ class Order(models.Model):
 
     def __str__(self):
         return self.code
+
+class OrderReview(models.Model):
+    order = models.OneToOneField(
+        Order,
+        on_delete=models.CASCADE,
+        related_name="review",
+    )
+    rating = models.PositiveSmallIntegerField()
+    comment = models.TextField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(rating__gte=1) & Q(rating__lte=5),
+                name="order_review_rating_1_to_5",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Review for {self.order.code}"
 
 class PaymentTransaction(models.Model):
     class Status(models.TextChoices):

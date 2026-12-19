@@ -319,13 +319,6 @@ input[type=range]{width:100%;accent-color:var(--terra);height:28px}
 .tl li.future b{color:var(--ink-3)}
 .ordno{font:800 clamp(26px,4vw,46px)/1 var(--f-d);font-stretch:118%;letter-spacing:-.01em}
 
-/* ---------- vouchers ---------- */
-.vch{display:grid;grid-template-columns:minmax(0,1fr) 150px;border:1.5px solid var(--edge);background:var(--card);position:relative}
-.vch .l{padding:16px 18px;border-right:2px dashed var(--edge)}
-.vch .r{padding:16px;display:flex;flex-direction:column;justify-content:center;gap:8px;background:var(--paper-2)}
-.vch::before,.vch::after{content:"";position:absolute;right:139px;width:20px;height:20px;border-radius:50%;background:var(--paper);border:1.5px solid var(--edge)}
-.vch::before{top:-11px}.vch::after{bottom:-11px}
-.vch .code{font:600 18px var(--f-m);letter-spacing:.08em}
 .stars{color:var(--gold);letter-spacing:2px;font-size:15px}
 .tabs{display:flex;gap:0;border-bottom:1.5px solid var(--edge);margin-bottom:22px;flex-wrap:wrap}
 .tabs button{background:none;border:0;padding:11px 16px;font:600 13.5px var(--f-b);cursor:pointer;position:relative}
