@@ -311,6 +311,8 @@ def branch_order_list(request):
             "branch": {
                 "id": branch.pk,
                 "name": branch.name,
+                "address": branch.address,
+                "phone": branch.phone,
                 "is_accepting_orders": branch.is_accepting_orders,
             },
             "orders": [order_payload(order) for order in orders],

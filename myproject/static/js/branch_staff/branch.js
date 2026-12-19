@@ -191,7 +191,7 @@ function branchOrderPage(){
       '<div class="tot"><span class="dim">Tạm tính</span><span class="mono">'+money(selected.subtotal)+'</span></div><div class="tot"><span class="dim">Phí giao</span><span class="mono">'+money(selected.delivery_fee)+'</span></div><div class="tot big"><span class="cap">Tổng</span><span class="num" style="font-size:24px">'+money(selected.total)+'</span></div>'+
       (canClaim?'<button class="btn terra blk" data-act="bclaim" data-no="'+esc(selected.code)+'">Xác nhận đơn hàng</button>':
         (selected.status==='ready'?'<button class="btn ghost blk" data-act="go" data-k="b-ship">Chọn shipper</button>':
-          (nextStatus?'<button class="btn terra blk" data-act="bstatus" data-no="'+esc(selected.code)+'" data-status="'+nextStatus+'">'+(nextStatus==='preparing'?'Bắt đầu chuẩn bị':(nextStatus==='ready'?'Đánh dấu sẵn sàng giao':(selected.payment_method==='cod'?'Xác nhận đã giao và thu COD':'Xác nhận giao hoàn tất')))+'</button>':'')))+'</aside>';
+          (nextStatus?'<button class="btn terra blk" data-act="bstatus" data-no="'+esc(selected.code)+'" data-status="'+nextStatus+'">'+(nextStatus==='preparing'?'In hóa đơn':(nextStatus==='ready'?'Đánh dấu sẵn sàng giao':(selected.payment_method==='cod'?'Xác nhận đã giao và thu COD':'Xác nhận giao hoàn tất')))+'</button>':'')))+'</aside>';
   }
 
   var filterHtml = `
@@ -345,7 +345,7 @@ function sideBranch(){
   var toggle=accepting===null
     ?'<button class="sw" disabled aria-label="Trạng thái nhận đơn chưa tải được"></button>'
     :(canToggle?'<button class="sw'+(accepting?' on':'')+'" data-act="accept" aria-label="Nhận đơn" aria-pressed="'+accepting+'"'+(branchAcceptPending?' disabled':'')+'></button>':'');
-  return '<aside class="side"><div class="sh"><div class="cap">Bảng điều khiển chi nhánh</div>'+(branchLabel?'<div class="branch-name">MIÊU QUÁN '+esc(branchLabel.toLocaleUpperCase('vi-VN'))+'</div>':'<select id="brsel" data-in="brsel" aria-label="Chọn chi nhánh">'+branchOpt(S.br)+'</select>')+'</div>'+ 
+  return '<aside class="side"><div class="sh"><div class="cap">Bảng điều khiển chi nhánh</div>'+(branchLabel?'<div class="branch-name">MIÊU QUÁN '+esc(branchLabel.toLocaleUpperCase('vi-VN'))+'</div>':'<select id="brsel" data-in="brsel" aria-label="Chọn chi nhánh">'+branchOpt(S.br)+'</select>')+'</div>'+
   sideNav([
     ['b-dash','Tổng quan','grid'],
     ['b-orders','Đơn giao hàng','box',nw||''],
@@ -424,13 +424,55 @@ ACT.brefresh=function(){Promise.all([loadBranchOrders(),loadBranchIngredients(),
 ACT.bclaim=function(d){
   branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/claim/',undefined,'Chi nhánh đã nhận đơn.');
 };
+function openOrderInvoice(order){
+  var printWindow=window.open('','_blank','width=900,height=800');
+  if(!printWindow){toast('Cho phép cửa sổ bật lên để mở hóa đơn PDF.');return false}
+
+  var symbol=document.querySelector('#cat');
+  var logo=symbol?'<svg class="logo" viewBox="0 0 120 120" role="img" aria-label="Logo Miêu Quán">'+symbol.innerHTML+'</svg>':'<div class="logo-fallback">MQ</div>';
+  var fullBranchName=(branchData&&branchData.name)||order.branch_name||'';
+  var branchLocation=fullBranchName.replace(/^Miêu Quán\s*/,'');
+  var itemRows=order.items.map(function(item){
+    var itemName=esc(item.name)+(item.note?'<div class="note">Ghi chú: '+esc(item.note)+'</div>':'');
+    return '<tr><td>'+itemName+'</td><td class="num">'+item.quantity+'</td><td class="money">'+money(item.unit_price)+'</td><td class="money">'+money(item.line_total)+'</td></tr>';
+  }).join('');
+  var address=(branchData&&branchData.address)||'';
+  var phone=(branchData&&branchData.phone)||'';
+  var paymentStatus=order.payment_status_label||order.payment_status||'';
+  var html='<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hoa-don-'+esc(order.code)+'</title><style>'+
+    '@page{size:A4;margin:14mm}*{box-sizing:border-box}body{margin:0;color:#26231f;background:#fff;font:14px Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.invoice{max-width:190mm;margin:0 auto}.head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:16px;border-bottom:2px solid #352d27}.brand{display:flex;align-items:center;gap:14px}.logo{width:76px;height:76px;color:#302720;flex:none}.cterra{fill:#d97853}.ceye{fill:#faeee0}.cgold{stroke:#c69b4b}.cline{stroke:#302720}.logo-fallback{width:76px;height:76px;border:2px solid #302720;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:22px}.brand-name{font-size:23px;font-weight:800;letter-spacing:1px}.branch{margin-top:5px;color:#625b55}.contact{margin-top:3px;color:#625b55;font-size:12px}.title{text-align:right}.title h1{font-size:22px;margin:0 0 8px}.code{font:700 14px monospace}.muted{color:#6d6660;font-size:12px;margin-top:5px}.section{margin-top:18px}.section-title{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:#71675f;font-weight:700;margin-bottom:7px}.customer{display:grid;grid-template-columns:1fr 1fr;gap:7px 20px}.customer div{line-height:1.45}.wide{grid-column:1/-1}.items{width:100%;border-collapse:collapse;margin-top:18px}.items th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#71675f;text-align:left;padding:8px 5px;border-bottom:1px solid #aaa}.items td{padding:9px 5px;border-bottom:1px solid #e2ded9;vertical-align:top}.items .num{text-align:center;width:42px}.items .money{text-align:right;white-space:nowrap;width:95px}.note{font-size:11px;color:#71675f;margin-top:3px}.totals{width:270px;margin:15px 0 0 auto}.total-line{display:flex;justify-content:space-between;padding:5px 0}.grand{display:flex;justify-content:space-between;margin-top:5px;padding-top:10px;border-top:2px solid #352d27;font-size:18px;font-weight:800}.payment{margin-top:12px;padding:9px 11px;background:#f4f0ea;font-size:12px}.footer{margin-top:30px;padding-top:13px;border-top:1px dashed #aaa;text-align:center;color:#625b55;font-size:12px;line-height:1.6}.signature{display:flex;justify-content:space-between;text-align:center;margin-top:35px}.signature div{width:42%;font-size:12px}.signature strong{display:block;margin-bottom:42px}@media screen{body{background:#ece8e2;padding:20px}.invoice{background:#fff;padding:14mm;min-height:265mm;box-shadow:0 2px 12px #0002}}@media print{.invoice{max-width:none}.signature{break-inside:avoid}}'+
+    '</style></head><body><main class="invoice"><header class="head"><div class="brand">'+logo+'<div><div class="brand-name">MIÊU QUÁN</div><div class="branch">'+(branchLocation?'Chi nhánh '+esc(branchLocation):'')+'</div>'+(address?'<div class="contact">'+esc(address)+'</div>':'')+(phone?'<div class="contact">Điện thoại: '+esc(phone)+'</div>':'')+'</div></div><div class="title"><h1>HÓA ĐƠN BÁN HÀNG</h1><div class="code">'+esc(order.code)+'</div><div class="muted">Đặt lúc '+esc(new Date(order.created_at).toLocaleString('vi-VN'))+'</div></div></header>'+
+    '<section class="section"><div class="section-title">Thông tin khách hàng</div><div class="customer"><div><b>Người nhận:</b> '+esc(order.recipient_name)+'</div><div><b>Số điện thoại:</b> '+esc(order.recipient_phone)+'</div><div class="wide"><b>Địa chỉ giao:</b> '+esc(order.delivery_address)+'</div>'+(order.note?'<div class="wide"><b>Ghi chú đơn:</b> '+esc(order.note)+'</div>':'')+'</div></section>'+
+    '<table class="items"><thead><tr><th>Món ăn</th><th class="num">SL</th><th class="money">Đơn giá</th><th class="money">Thành tiền</th></tr></thead><tbody>'+itemRows+'</tbody></table>'+
+    '<section class="totals"><div class="total-line"><span>Tạm tính</span><b>'+money(order.subtotal)+'</b></div><div class="total-line"><span>Phí giao hàng</span><b>'+money(order.delivery_fee)+'</b></div><div class="grand"><span>Tổng cộng</span><span>'+money(order.total)+'</span></div></section>'+
+    '<div class="payment"><b>Phương thức thanh toán:</b> '+esc(order.payment_method_label)+' · '+esc(paymentStatus)+'</div>'+
+    '<footer class="footer">Cảm ơn quý khách đã đặt món tại Miêu Quán!<br>Chúc quý khách ngon miệng.</footer><div class="signature"><div><strong>Người giao hàng</strong>Ký và ghi rõ họ tên</div><div><strong>Người nhận hàng</strong>Ký và ghi rõ họ tên</div></div></main></body></html>';
+  try{
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    window.setTimeout(function(){printWindow.focus();printWindow.print()},350);
+  }catch(error){
+    printWindow.close();
+    toast('Không mở được hóa đơn. Hãy thử cho phép cửa sổ bật lên.');
+    return false;
+  }
+  return true;
+}
 ACT.bstatus=function(d){
   var labels={
     preparing:'Đã chuyển đơn sang đang chuẩn bị.',
     ready:'Đơn đã sẵn sàng giao.',
     completed:'Đã xác nhận đơn giao hoàn tất.'
   };
-  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},labels[d.status]||'Đã cập nhật trạng thái.');
+  var message=labels[d.status]||'Đã cập nhật trạng thái.';
+  if(d.status==='preparing'){
+    var order=branchOrders.filter(function(row){return row.code===d.no})[0];
+    if(!order){toast('Không tìm thấy dữ liệu đơn để lập hóa đơn.');return}
+    if(!openOrderInvoice(order))return;
+    message='Đã mở hóa đơn. Chọn In hoặc Lưu dưới dạng PDF; đơn sẽ chuyển sang đang chuẩn bị.';
+  }
+  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},message);
 };
 ACT.bcodpaid=function(d){
   branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/cod-payment/',undefined,'Đã xác nhận thu tiền COD và tạo phiếu thanh toán.');
