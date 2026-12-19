@@ -1,0 +1,2 @@
+# Local SQLite database (keep local development data out of Git)
+myproject/db.sqlite3
