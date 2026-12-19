@@ -87,6 +87,7 @@ urlpatterns = [
     path("api/branch/orders/<str:code>/claim/", order_views.claim_branch_order, name="claim_branch_order"),
     path("api/branch/orders/<str:code>/assign-shipper/", order_views.assign_branch_shipper, name="assign_branch_shipper"),
     path("api/branch/orders/<str:code>/status/", order_views.update_branch_order_status, name="update_branch_order_status"),
+    path("api/branch/orders/<str:code>/cod-payment/", order_views.confirm_branch_cod_payment, name="confirm_branch_cod_payment"),
 
     path(
         "api/orders/<str:code>/payment/",

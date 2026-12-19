@@ -191,7 +191,7 @@ function branchOrderPage(){
       '<div class="tot"><span class="dim">Tạm tính</span><span class="mono">'+money(selected.subtotal)+'</span></div><div class="tot"><span class="dim">Phí giao</span><span class="mono">'+money(selected.delivery_fee)+'</span></div><div class="tot big"><span class="cap">Tổng</span><span class="num" style="font-size:24px">'+money(selected.total)+'</span></div>'+
       (canClaim?'<button class="btn terra blk" data-act="bclaim" data-no="'+esc(selected.code)+'">Xác nhận đơn hàng</button>':
         (selected.status==='ready'?'<button class="btn ghost blk" data-act="go" data-k="b-ship">Chọn shipper</button>':
-          (nextStatus?'<button class="btn terra blk" data-act="bstatus" data-no="'+esc(selected.code)+'" data-status="'+nextStatus+'">'+(nextStatus==='preparing'?'Bắt đầu chuẩn bị':(nextStatus==='ready'?'Đánh dấu sẵn sàng giao':'Xác nhận giao hoàn tất'))+'</button>':'')))+'</aside>';
+          (nextStatus?'<button class="btn terra blk" data-act="bstatus" data-no="'+esc(selected.code)+'" data-status="'+nextStatus+'">'+(nextStatus==='preparing'?'Bắt đầu chuẩn bị':(nextStatus==='ready'?'Đánh dấu sẵn sàng giao':(selected.payment_method==='cod'?'Xác nhận đã giao và thu COD':'Xác nhận giao hoàn tất')))+'</button>':'')))+'</aside>';
   }
 
   var filterHtml = `
@@ -431,6 +431,9 @@ ACT.bstatus=function(d){
     completed:'Đã xác nhận đơn giao hoàn tất.'
   };
   branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},labels[d.status]||'Đã cập nhật trạng thái.');
+};
+ACT.bcodpaid=function(d){
+  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/cod-payment/',undefined,'Đã xác nhận thu tiền COD và tạo phiếu thanh toán.');
 };
 
 /* ---- branch history ---- */
@@ -1011,7 +1014,8 @@ V['b-ship']={dj:['/api/branch/orders/','branch/delivery.html','POST assign shipp
           '<span class="row" style="flex-wrap:nowrap"><select id="shipper_'+esc(order.code)+'" class="in" style="width:auto;padding:7px 8px"><option value="">Chọn shipper</option>'+options+'</select><button class="btn sm terra" data-act="bassign" data-no="'+esc(order.code)+'">Giao</button></span>':
           '<span class="dim">Chưa có tài khoản shipper đang hoạt động được gán vào chi nhánh.</span>';
       }else{
-        control='<button class="btn sm terra" data-act="bstatus" data-no="'+esc(order.code)+'" data-status="'+nextStatus+'">'+actionLabel+'</button>';
+        var orderActionLabel=order.payment_method==='cod'?'Xác nhận giao và thu COD':actionLabel;
+        control='<button class="btn sm terra" data-act="bstatus" data-no="'+esc(order.code)+'" data-status="'+nextStatus+'">'+orderActionLabel+'</button>';
       }
       return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+
         '<div class="sub dim" style="font-size:12px">'+esc(order.delivery_address)+' · '+esc(order.recipient_phone)+'</div>'+
@@ -1029,7 +1033,10 @@ V['b-ship']={dj:['/api/branch/orders/','branch/delivery.html','POST assign shipp
     '<section class="plate s12"><div class="row"><h2 class="h3">Đang giao</h2><span class="pill ok right">'+branchOrders.filter(function(order){return order.status==='delivering'}).length+' đơn</span></div>'+
     orderRows('delivering','Xác nhận hoàn tất','completed')+'</section>'+
     '<section class="plate s12"><div class="row"><h2 class="h3">Đã hoàn thành</h2><span class="pill ok right">'+completed.length+' đơn</span></div>'+
-    (completed.length?completed.map(function(order){return '<div class="il"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+'<div class="sub dim">'+esc(order.shipper_name||'')+' · '+esc(order.delivery_address)+'</div></span><span class="mono">'+money(order.total)+'</span></div>'}).join(''):'<div class="empty">Chưa có đơn hoàn thành.</div>')+'</section></div>';
+    (completed.length?completed.map(function(order){
+      var confirmCod=order.payment_method==='cod'&&order.payment_status!=='paid'?'<button class="btn sm ghost" data-act="bcodpaid" data-no="'+esc(order.code)+'">Xác nhận đã thu COD</button>':'';
+      return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+'<div class="sub dim">'+esc(order.shipper_name||'')+' · '+esc(order.delivery_address)+'</div>'+(order.payment_method==='cod'&&order.payment_status!=='paid'?'<div class="sub">'+esc(order.payment_status_label)+'</div>':'')+'</span><span class="row" style="flex-wrap:nowrap"><b class="mono">'+money(order.total)+'</b>'+confirmCod+'</span></div>';
+    }).join(''):'<div class="empty">Chưa có đơn hoàn thành.</div>')+'</section></div>';
   return ph(branchData?esc(branchData.name):'Chi nhánh','Giao <span class="it">hàng</span>')+content;
 }};
 ACT.bassign=function(d){

@@ -463,21 +463,83 @@ def update_branch_order_status(request, code):
     current_status = next(
         status for status, target in allowed_transitions.items() if target == next_status
     )
-    order_filter = Order.objects.filter(
-        code=code,
-        branch=branch,
-        status=current_status,
-    )
-    if next_status == Order.Status.COMPLETED:
-        order_filter = order_filter.filter(shipper__isnull=False)
-    updated = order_filter.update(status=next_status)
-    if not updated:
-        return JsonResponse(
-            {"error": "Đơn không thuộc chi nhánh này hoặc trạng thái đã thay đổi."},
-            status=409,
+    with transaction.atomic():
+        order_filter = Order.objects.select_for_update().filter(
+            code=code,
+            branch=branch,
+            status=current_status,
         )
-    order = Order.objects.select_related("branch", "shipper").prefetch_related("items").get(code=code)
+        if next_status == Order.Status.COMPLETED:
+            order_filter = order_filter.filter(shipper__isnull=False)
+        order = order_filter.select_related("branch", "shipper").prefetch_related("items").first()
+        if order is None:
+            return JsonResponse(
+                {"error": "Đơn không thuộc chi nhánh này hoặc trạng thái đã thay đổi."},
+                status=409,
+            )
+
+        order.status = next_status
+        order.save(update_fields=("status",))
+        if (
+            next_status == Order.Status.COMPLETED
+            and order.payment_method == Order.PaymentMethod.CASH
+        ):
+            create_cod_payment_receipt(order)
+
     return JsonResponse({"order": order_payload(order)})
+
+
+def create_cod_payment_receipt(order):
+    payment = order.payment_transactions.filter(
+        status=PaymentTransaction.Status.PAID
+    ).order_by("-created_at").first()
+    if payment is None:
+        order.payment_transactions.filter(
+            status=PaymentTransaction.Status.PENDING
+        ).update(status=PaymentTransaction.Status.VOIDED)
+        paid_at = timezone.now()
+        payment = PaymentTransaction.objects.create(
+            order=order,
+            invoice_number=f"{order.code}-COD-{secrets.token_hex(4).upper()}",
+            amount=order.total,
+            status=PaymentTransaction.Status.PAID,
+            paid_at=paid_at,
+        )
+    order.payment_status = Order.PaymentStatus.PAID
+    order.save(update_fields=("payment_status",))
+    return payment
+
+
+@require_POST
+@branch_api
+def confirm_branch_cod_payment(request, code):
+    branch = request.branch_membership.branch
+    with transaction.atomic():
+        order = (
+            Order.objects.select_for_update()
+            .select_related("branch", "shipper")
+            .prefetch_related("items")
+            .filter(
+                code=code,
+                branch=branch,
+                status=Order.Status.COMPLETED,
+            )
+            .first()
+        )
+        if order is None:
+            return JsonResponse(
+                {"error": "Chỉ xác nhận thu tiền cho đơn đã hoàn thành thuộc chi nhánh."},
+                status=409,
+            )
+        if order.payment_method != Order.PaymentMethod.CASH:
+            return JsonResponse({"error": "Đơn này không thanh toán COD."}, status=400)
+        payment = create_cod_payment_receipt(order)
+
+    return JsonResponse({
+        "order": order_payload(order),
+        "invoice_number": payment.invoice_number,
+        "payment_status": payment.get_status_display(),
+    })
 
 @require_http_methods(["GET"])
 @customer_api
