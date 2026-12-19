@@ -513,6 +513,7 @@ def api_admin_reports(request):
             if branch_name.startswith("Miêu Quán "):
                 branch_name = branch_name[len("Miêu Quán "):]
         transactions.append({
+            "record_type": "Giao dịch online",
             "invoice_number": payment.invoice_number,
             "provider_transaction_id": payment.provider_transaction_id,
             "order_code": payment.order.code,
@@ -521,9 +522,42 @@ def api_admin_reports(request):
             "payment_method_code": payment.order.payment_method,
             "amount": payment.amount,
             "status": payment.get_status_display(),
+            "order_status": payment.order.get_status_display(),
             "created_at": timezone.localtime(payment.created_at).strftime("%H:%M %d/%m/%Y"),
             "paid_at": timezone.localtime(payment.paid_at).strftime("%H:%M %d/%m/%Y") if payment.paid_at else "",
             "sort_created_at": payment.created_at.isoformat(),
+        })
+
+    online_orders_without_payment_record = Order.objects.filter(
+        created_at__date__range=date_range,
+        payment_transactions__isnull=True,
+    ).select_related("branch").order_by("-created_at")
+    for order in online_orders_without_payment_record:
+        branch_name = "Chưa gán chi nhánh"
+        if order.branch:
+            branch_name = order.branch.name
+            if branch_name.startswith("Miêu Quán "):
+                branch_name = branch_name[len("Miêu Quán "):]
+        payment_status = order.get_payment_status_display()
+        if (
+            order.payment_method == Order.PaymentMethod.CASH
+            and order.payment_status == Order.PaymentStatus.PENDING
+        ):
+            payment_status = "Thanh toán khi nhận hàng"
+        transactions.append({
+            "record_type": "Đơn online",
+            "invoice_number": "",
+            "provider_transaction_id": "",
+            "order_code": order.code,
+            "branch": branch_name,
+            "payment_method": order.get_payment_method_display(),
+            "payment_method_code": order.payment_method,
+            "amount": order.total,
+            "status": payment_status,
+            "order_status": order.get_status_display(),
+            "created_at": timezone.localtime(order.created_at).strftime("%H:%M %d/%m/%Y"),
+            "paid_at": "",
+            "sort_created_at": order.created_at.isoformat(),
         })
 
     dine_in_transaction_scope = DineInPaymentTransaction.objects.filter(
@@ -541,6 +575,7 @@ def api_admin_reports(request):
         if branch_name.startswith("Miêu Quán "):
             branch_name = branch_name[len("Miêu Quán "):]
         transactions.append({
+            "record_type": "Giao dịch tại bàn",
             "invoice_number": payment.invoice_number,
             "provider_transaction_id": payment.provider_transaction_id,
             "order_code": order_label,
@@ -549,6 +584,7 @@ def api_admin_reports(request):
             "payment_method_code": "dine-in:" + ((method_order.payment_method if method_order else "") or ""),
             "amount": payment.amount,
             "status": payment.get_status_display(),
+            "order_status": "",
             "created_at": timezone.localtime(payment.created_at).strftime("%H:%M %d/%m/%Y"),
             "paid_at": timezone.localtime(payment.paid_at).strftime("%H:%M %d/%m/%Y") if payment.paid_at else "",
             "sort_created_at": payment.created_at.isoformat(),
