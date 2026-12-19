@@ -289,8 +289,18 @@ def api_admin_overview(request):
     ]
 
     today_orders = Order.objects.filter(created_at__date=today)
+    today_dine_in_orders = DineInOrder.objects.filter(created_at__date=today)
     completed_today = today_orders.filter(status=Order.Status.COMPLETED)
+    completed_dine_in_today = today_dine_in_orders.filter(
+        status=DineInOrder.Status.COMPLETED,
+        payment_status=DineInOrder.PaymentStatus.PAID,
+    )
     active_orders = Order.objects.filter(status__in=active_statuses)
+    active_dine_in_orders = DineInOrder.objects.filter(status__in=(
+        DineInOrder.Status.PENDING,
+        DineInOrder.Status.PREPARING,
+        DineInOrder.Status.SERVED,
+    ))
 
     series = {
         (first_day + timedelta(days=offset)).isoformat(): {"revenue": 0, "orders": 0}
@@ -308,6 +318,21 @@ def api_admin_overview(request):
         if order["status"] == Order.Status.COMPLETED:
             series[order_date]["revenue"] += order["total"]
 
+    period_dine_in_orders = DineInOrder.objects.filter(
+        created_at__date__gte=first_day,
+        created_at__date__lte=today,
+    ).values("created_at", "total", "status", "payment_status")
+    for order in period_dine_in_orders:
+        order_date = timezone.localtime(order["created_at"]).date().isoformat()
+        if order_date not in series:
+            continue
+        series[order_date]["orders"] += 1
+        if (
+            order["status"] == DineInOrder.Status.COMPLETED
+            and order["payment_status"] == DineInOrder.PaymentStatus.PAID
+        ):
+            series[order_date]["revenue"] += order["total"]
+
     branches = Branch.objects.annotate(
         staff_count=Count("members", distinct=True),
         orders_today=Count(
@@ -318,6 +343,20 @@ def api_admin_overview(request):
         active_orders=Count(
             "orders",
             filter=Q(orders__status__in=active_statuses),
+            distinct=True,
+        ),
+        dine_in_orders_today=Count(
+            "dine_in_orders",
+            filter=Q(dine_in_orders__created_at__date=today),
+            distinct=True,
+        ),
+        active_dine_in_orders=Count(
+            "dine_in_orders",
+            filter=Q(dine_in_orders__status__in=(
+                DineInOrder.Status.PENDING,
+                DineInOrder.Status.PREPARING,
+                DineInOrder.Status.SERVED,
+            )),
             distinct=True,
         ),
     ).order_by("id")
@@ -333,8 +372,8 @@ def api_admin_overview(request):
             "is_accepting_orders": branch.is_accepting_orders,
             "max_capacity": branch.max_capacity,
             "staff_count": branch.staff_count,
-            "orders_today": branch.orders_today,
-            "active_orders": branch.active_orders,
+            "orders_today": branch.orders_today + branch.dine_in_orders_today,
+            "active_orders": branch.active_orders + branch.active_dine_in_orders,
         })
 
     status_map = {
@@ -346,7 +385,7 @@ def api_admin_overview(request):
         Order.Status.COMPLETED: 5,
         Order.Status.CANCELLED: -1,
     }
-    recent_orders = []
+    recent_entries = []
     orders = Order.objects.select_related("customer", "branch").prefetch_related("items").order_by("-created_at")[:10]
     for order in orders:
         branch_name = "Chưa gán"
@@ -354,7 +393,8 @@ def api_admin_overview(request):
             branch_name = order.branch.name
             if branch_name.startswith("Miêu Quán "):
                 branch_name = branch_name[len("Miêu Quán "):]
-        recent_orders.append({
+        recent_entries.append((order.created_at, {
+            "type": "Đơn online",
             "code": order.code,
             "created_at": timezone.localtime(order.created_at).strftime("%H:%M %d/%m/%Y"),
             "customer": order.customer.get_full_name() or order.customer.username,
@@ -364,15 +404,55 @@ def api_admin_overview(request):
             "payment_method": order.get_payment_method_display(),
             "payment_status": order.get_payment_status_display(),
             "status": status_map.get(order.status, 0),
-        })
+        }))
+
+    dine_in_status = {
+        DineInOrder.Status.PENDING: (0, "Mới nhận", "warn"),
+        DineInOrder.Status.PREPARING: (2, "Đang chuẩn bị", "terra"),
+        DineInOrder.Status.SERVED: (3, "Đã phục vụ", "ok"),
+        DineInOrder.Status.COMPLETED: (5, "Hoàn thành", "mute"),
+        DineInOrder.Status.CANCELLED: (-1, "Đã hủy", "bad"),
+    }
+    dine_in_orders = (
+        DineInOrder.objects.select_related("branch", "table")
+        .prefetch_related("items")
+        .order_by("-created_at")[:10]
+    )
+    for order in dine_in_orders:
+        branch_name = order.branch.name
+        if branch_name.startswith("Miêu Quán "):
+            branch_name = branch_name[len("Miêu Quán "):]
+        status, status_label, status_class = dine_in_status.get(
+            order.status, (0, order.get_status_display(), "warn")
+        )
+        recent_entries.append((order.created_at, {
+            "type": "Tại bàn",
+            "code": f"DIN-{order.pk}",
+            "created_at": timezone.localtime(order.created_at).strftime("%H:%M %d/%m/%Y"),
+            "customer": order.table.name,
+            "branch": branch_name,
+            "items": [f"{item.product_name} × {item.quantity}" for item in order.items.all()],
+            "total": order.total,
+            "payment_method": order.get_payment_method_display() or "Chưa chọn",
+            "payment_status": order.get_payment_status_display(),
+            "status": status,
+            "status_label": status_label,
+            "status_class": status_class,
+        }))
+    recent_orders = [entry for _, entry in sorted(
+        recent_entries, key=lambda entry: entry[0], reverse=True
+    )[:10]]
 
     return JsonResponse({
         "updated_at": timezone.localtime().strftime("%H:%M:%S"),
         "today": {
-            "orders": today_orders.count(),
-            "active_orders": active_orders.count(),
-            "completed_orders": completed_today.count(),
-            "revenue": completed_today.aggregate(total=Sum("total"))["total"] or 0,
+            "orders": today_orders.count() + today_dine_in_orders.count(),
+            "active_orders": active_orders.count() + active_dine_in_orders.count(),
+            "completed_orders": completed_today.count() + completed_dine_in_today.count(),
+            "revenue": (
+                (completed_today.aggregate(total=Sum("total"))["total"] or 0)
+                + (completed_dine_in_today.aggregate(total=Sum("total"))["total"] or 0)
+            ),
         },
         "branches": branch_data,
         "series": [
