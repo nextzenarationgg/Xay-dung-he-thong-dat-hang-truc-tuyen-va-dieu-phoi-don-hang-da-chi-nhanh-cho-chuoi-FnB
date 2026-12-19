@@ -12,7 +12,7 @@ import json
 
 from accounts.models import BranchMembership, User
 from branches.models import Branch
-from orders.models import Order, DispatchLog
+from orders.models import Order, DispatchLog, PaymentTransaction
 
 User = get_user_model()
 
@@ -374,6 +374,135 @@ def api_admin_overview(request):
             for date, values in series.items()
         ],
         "recent_orders": recent_orders,
+    })
+
+
+@login_required
+@require_http_methods(["GET"])
+def api_admin_reports(request):
+    if request.user.role != 'super_admin':
+        return JsonResponse({"error": "Permission denied"}, status=403)
+
+    try:
+        days = int(request.GET.get("days", "7"))
+    except (TypeError, ValueError):
+        days = 7
+    if days not in (7, 14):
+        days = 7
+
+    today = timezone.localdate()
+    first_day = today - timedelta(days=days - 1)
+    date_range = (first_day, today)
+    series = {
+        (first_day + timedelta(days=offset)).isoformat(): {
+            "completed_orders": 0,
+            "order_value": 0,
+            "paid_transactions": 0,
+            "paid_amount": 0,
+        }
+        for offset in range(days)
+    }
+
+    branch_values = {}
+    for branch in Branch.objects.all().order_by("id"):
+        name = branch.name
+        if name.startswith("Miêu Quán "):
+            name = name[len("Miêu Quán "):]
+        branch_values[str(branch.id)] = {
+            "id": str(branch.id),
+            "name": name,
+            "order_value": 0,
+            "completed_orders": 0,
+            "daily": [0 for _ in range(days)],
+        }
+
+    completed_orders = Order.objects.filter(
+        status=Order.Status.COMPLETED,
+        created_at__date__range=date_range,
+    ).values("created_at", "total", "branch_id")
+    for order in completed_orders:
+        local_order_date = timezone.localtime(order["created_at"]).date()
+        order_date = local_order_date.isoformat()
+        date_index = (local_order_date - first_day).days
+        if order_date not in series or date_index < 0 or date_index >= days:
+            continue
+        series[order_date]["completed_orders"] += 1
+        series[order_date]["order_value"] += order["total"]
+        branch_id = str(order["branch_id"]) if order["branch_id"] else "unassigned"
+        if branch_id not in branch_values:
+            branch_values[branch_id] = {
+                "id": branch_id,
+                "name": "Chưa gán chi nhánh",
+                "order_value": 0,
+                "completed_orders": 0,
+                "daily": [0 for _ in range(days)],
+            }
+        branch_values[branch_id]["order_value"] += order["total"]
+        branch_values[branch_id]["completed_orders"] += 1
+        branch_values[branch_id]["daily"][date_index] += order["total"]
+
+    paid_transactions = PaymentTransaction.objects.filter(
+        status=PaymentTransaction.Status.PAID,
+        paid_at__date__range=date_range,
+    ).select_related("order")
+    payment_methods = {}
+    for payment in paid_transactions:
+        payment_date = timezone.localtime(payment.paid_at).date().isoformat()
+        if payment_date not in series:
+            continue
+        series[payment_date]["paid_transactions"] += 1
+        series[payment_date]["paid_amount"] += payment.amount
+        method_code = payment.order.payment_method
+        method_label = payment.order.get_payment_method_display()
+        method = payment_methods.setdefault(method_code, {
+            "code": method_code,
+            "name": method_label,
+            "count": 0,
+            "amount": 0,
+        })
+        method["count"] += 1
+        method["amount"] += payment.amount
+
+    transaction_scope = PaymentTransaction.objects.filter(
+        Q(created_at__date__range=date_range) | Q(paid_at__date__range=date_range)
+    ).select_related("order", "order__branch").order_by("-created_at")
+    transactions = []
+    for payment in transaction_scope:
+        branch_name = "Chưa gán chi nhánh"
+        if payment.order.branch:
+            branch_name = payment.order.branch.name
+            if branch_name.startswith("Miêu Quán "):
+                branch_name = branch_name[len("Miêu Quán "):]
+        transactions.append({
+            "invoice_number": payment.invoice_number,
+            "provider_transaction_id": payment.provider_transaction_id,
+            "order_code": payment.order.code,
+            "branch": branch_name,
+            "payment_method": payment.order.get_payment_method_display(),
+            "payment_method_code": payment.order.payment_method,
+            "amount": payment.amount,
+            "status": payment.get_status_display(),
+            "created_at": timezone.localtime(payment.created_at).strftime("%H:%M %d/%m/%Y"),
+            "paid_at": timezone.localtime(payment.paid_at).strftime("%H:%M %d/%m/%Y") if payment.paid_at else "",
+        })
+
+    series_data = [
+        {"date": date, **values}
+        for date, values in series.items()
+    ]
+    return JsonResponse({
+        "updated_at": timezone.localtime().strftime("%H:%M:%S"),
+        "days": days,
+        "summary": {
+            "completed_orders": sum(row["completed_orders"] for row in series.values()),
+            "order_value": sum(row["order_value"] for row in series.values()),
+            "paid_transactions": sum(row["paid_transactions"] for row in series.values()),
+            "paid_amount": sum(row["paid_amount"] for row in series.values()),
+        },
+        "series": series_data,
+        "branches": sorted(branch_values.values(), key=lambda row: row["order_value"], reverse=True),
+        "payment_methods": list(payment_methods.values()),
+        "transactions": transactions,
     })
 
 

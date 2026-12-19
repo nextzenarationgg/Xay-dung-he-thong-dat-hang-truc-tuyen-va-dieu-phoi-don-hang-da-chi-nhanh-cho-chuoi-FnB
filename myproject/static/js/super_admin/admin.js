@@ -183,59 +183,64 @@ ACT.aur=function(d){S.aUr=d.r;render()};
 ACT.utog=function(d){var u=USERS.filter(function(x){return x.id===d.id})[0];u.st=u.st==='Hoạt động'?'Tạm khóa':'Hoạt động';toast(u.n+': '+u.st);render()};
 
 /* ================= ADMIN: REPORTS ================= */
-function dayLabels(n){var a=[];for(var i=0;i<n;i++){var d=new Date(2026,9,12-(n-1-i));a.push(String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'))}return a}
-function chainSeries(n){
-  var a=[];
-  for(var i=0;i<n;i++){
-    a.push(BR.reduce(function(s,b){
-      if(!window.REV) window.REV = {};
-      if(!window.REV[b.id]) window.REV[b.id] = Array(14).fill(0).map(function(){ return Math.round(Math.random() * 10 * 10) / 10; });
-      return s + window.REV[b.id].slice(-n)[i];
-    },0));
-  }
-  return a;
-}
-function lineChart(vals,labels){
-  var W=640,H=240,L=46,R=14,T=14,B=30,mx=Math.ceil(Math.max.apply(null,vals)/10)*10,n=vals.length;
-  var X=function(i){return L+i*(W-L-R)/(n-1)},Y=function(v){return T+(1-v/mx)*(H-T-B)};
-  var pts=vals.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)}),ticks='';
-  [0,.5,1].forEach(function(t){var v=mx*t,y=Y(v);ticks+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="var(--edge-soft)" stroke-dasharray="3 4"/><text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="11" font-family="IBM Plex Mono,monospace" fill="var(--ink-3)">'+v+' tr</text>'});
-  var xl='';labels.forEach(function(lb,i){if(n<=8||i%2===0||i===n-1)xl+='<text x="'+X(i)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" font-family="IBM Plex Mono,monospace" fill="var(--ink-3)">'+lb+'</text>'});
-  var last=vals.length-1,wk='';
-  vals.forEach(function(v,i){var d=new Date(2026,9,12-(n-1-i)).getDay();if(d===0||d===6)wk+='<rect x="'+(X(i)-(W-L-R)/(n-1)/2)+'" y="'+T+'" width="'+((W-L-R)/(n-1))+'" height="'+(H-T-B)+'" fill="var(--paper-3)" opacity=".5"/>'});
-  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="Doanh thu toàn chuỗi theo ngày, đơn vị triệu đồng">'+wk+ticks+'<polygon points="'+L+','+Y(0)+' '+pts.join(' ')+' '+X(last)+','+Y(0)+'" fill="var(--terra)" opacity=".2"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="'+X(last)+'" cy="'+Y(vals[last])+'" r="5" fill="var(--terra)" stroke="var(--paper)" stroke-width="2"/><text x="'+(X(last)-8)+'" y="'+(Y(vals[last])-10)+'" text-anchor="end" font-size="12" font-weight="700" font-family="Archivo,sans-serif" fill="var(--ink)">'+dec(vals[last],1)+' tr</text>'+xl+'</svg>';
+function lineChart(series){
+  var W=640,H=240,L=52,R=16,T=16,B=32,n=series.length;
+  if(!n)return '<div class="empty">Chưa có đơn hoàn thành trong kỳ.</div>';
+  var vals=series.map(function(row){return (Number(row.order_value)||0)/1000000}),mx=Math.max.apply(null,vals);
+  if(mx<=0)mx=1;else mx=Math.ceil(mx/10)*10;
+  var X=function(i){return L+i*(W-L-R)/Math.max(n-1,1)},Y=function(v){return T+(1-v/mx)*(H-T-B)};
+  var pts=vals.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)}),ticks='',labels='',weekends='';
+  [0,.5,1].forEach(function(t){var v=mx*t,y=Y(v);ticks+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="var(--edge-soft)" stroke-dasharray="3 4"/><text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="var(--ink-3)">'+dec(v,1)+' tr</text>'});
+  series.forEach(function(row,i){var label=row.date.slice(8,10)+'/'+row.date.slice(5,7),day=new Date(row.date+'T12:00:00').getDay();if(n<=8||i%2===0||i===n-1)labels+='<text x="'+X(i)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="var(--ink-3)">'+label+'</text>';if(day===0||day===6)weekends+='<rect x="'+(X(i)-(W-L-R)/Math.max(n-1,1)/2)+'" y="'+T+'" width="'+((W-L-R)/Math.max(n-1,1))+'" height="'+(H-T-B)+'" fill="var(--paper-3)" opacity=".45"/>'});
+  var last=vals[n-1],area=L+','+Y(0)+' '+pts.join(' ')+' '+X(n-1)+','+Y(0);
+  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="Giá trị đơn hoàn thành theo ngày đặt, dữ liệu từ cơ sở dữ liệu">'+weekends+ticks+'<polygon points="'+area+'" fill="var(--terra)" opacity=".16"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/>'+series.map(function(row,i){return '<circle cx="'+X(i)+'" cy="'+Y(vals[i])+'" r="3" fill="var(--terra)"><title>'+row.date+': '+money(row.order_value)+' · '+row.completed_orders+' đơn hoàn thành</title></circle>'}).join('')+'<text x="'+(X(n-1)-7)+'" y="'+(Y(last)-10)+'" text-anchor="end" font-size="11" font-weight="700" fill="var(--ink)">'+dec(last,1)+' tr</text>'+labels+'</svg>';
 }
 function spark(vals){
-  if(!vals || !vals.length) return '';
+  if(!vals||!vals.length)return '';
   var W=110,H=28,mx=Math.max.apply(null,vals),mn=Math.min.apply(null,vals),n=vals.length;
-  return '<svg viewBox="0 0 '+W+' '+H+'" width="110" height="28" aria-hidden="true"><polyline fill="none" stroke="var(--ink)" stroke-width="1.6" points="'+vals.map(function(v,i){return (i*W/(n-1)).toFixed(1)+','+(H-3-(v-mn)/((mx-mn)||1)*(H-8)).toFixed(1)}).join(' ')+'"/><circle cx="'+W+'" cy="'+(H-3-(vals[n-1]-mn)/((mx-mn)||1)*(H-8)).toFixed(1)+'" r="3" fill="var(--terra)"/></svg>';
+  return '<svg viewBox="0 0 '+W+' '+H+'" width="110" height="28" aria-hidden="true"><polyline fill="none" stroke="var(--ink)" stroke-width="1.6" points="'+vals.map(function(v,i){return (i*W/Math.max(n-1,1)).toFixed(1)+','+(H-3-(v-mn)/((mx-mn)||1)*(H-8)).toFixed(1)}).join(' ')+'"/><circle cx="'+W+'" cy="'+(H-3-(vals[n-1]-mn)/((mx-mn)||1)*(H-8)).toFixed(1)+'" r="3" fill="var(--terra)"/></svg>';
 }
-function txns(){return orders.filter(function(o){return !o.hist}).map(function(o,i){var st=o.st===-1?'Hoàn tiền':(o.pay==='Tiền mặt'?(o.st===5?'Đã thu':'Chờ thu'):'Đã thanh toán');return {id:'GD-'+(7340-i),t:o.t,no:o.no,br:o.br,m:o.pay,a:o.st===-1?-o.total:o.total,s:st}})}
-V['a-rep']={dj:['/quan-tri/bao-cao/','admin/reports.html','ReportView + export CSV (StreamingHttpResponse)'],html:function(){
-  var n=+S.aRange,lab=dayLabels(n),ser=chainSeries(n),tot=ser.reduce(function(a,b){return a+b},0);
-  var tx=txns().filter(function(t){return S.aPc==='all'||t.m===S.aPc});
-  var br=BR.map(function(b){var v=REV[b.id].slice(-n);return {b:b,v:v,s:v.reduce(function(a,c){return a+c},0)}}).sort(function(a,b){return b.s-a.s});
-  var methods=['Tiền mặt','Chuyển khoản','Ví MoMo'],mv=methods.map(function(m){return orders.filter(function(o){return !o.hist&&o.pay===m}).length}),mt=mv.reduce(function(a,b){return a+b},0)||1;
-  var mc=['var(--ink)','var(--terra)','var(--gold)'];
-  return ph('Báo cáo · '+n+' ngày gần nhất','Doanh thu <span class="it">và thanh toán</span>','<div class="row"><button class="btn ghost" data-act="csv" data-w="rev">Xuất doanh thu CSV</button><button class="btn" data-act="csv" data-w="tx">Xuất giao dịch CSV</button></div>')+
-  '<div class="row" style="margin-bottom:18px">'+[['7','7 ngày'],['14','14 ngày']].map(function(r){return '<button class="chip'+(S.aRange===r[0]?' on':'')+'" data-act="arange" data-r="'+r[0]+'">'+r[1]+'</button>'}).join('')+'</div>'+
-  '<div class="bento"><section class="plate s8"><div class="row" style="margin-bottom:10px"><h2 class="h3">Doanh thu toàn chuỗi theo ngày</h2><span class="cap right">Triệu đồng · nền đậm = cuối tuần</span></div>'+lineChart(ser,lab)+'</section>'+
-  '<section class="plate ink s4"><div class="cap">Tổng '+n+' ngày</div><div class="num" style="font-size:52px;margin:10px 0">'+dec(tot,1)+' <span style="font-size:22px">tr</span></div><div class="mono" style="font-size:12px;opacity:.75">Trung bình '+dec(tot/n,1)+' tr mỗi ngày</div><hr class="foil" style="margin:18px 0"><div class="cap" style="margin-bottom:8px">Cơ cấu thanh toán hôm nay</div><div class="stack" style="border-color:rgba(255,255,255,.4)">'+mv.map(function(v,i){return '<div style="flex:'+v+' 1 0;background:'+mc[i]+';'+(i===0?'color:var(--paper);background:var(--paper-3);':'')+'">'+(v?Math.round(v/mt*100)+'%':'')+'</div>'}).join('')+'</div><div class="row" style="margin-top:8px;font-size:12px;gap:14px">'+methods.map(function(m,i){return '<span>'+m+': '+mv[i]+'</span>'}).join('')+'</div></section>'+
-  '<section class="plate s12 tight"><div class="cap" style="padding:8px 10px">Doanh thu theo chi nhánh</div><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="tr">Doanh thu (tr)</th><th style="min-width:130px">Tỷ trọng</th><th>Xu hướng</th><th class="tr">TB / ngày</th></tr></thead><tbody>'+
-  br.map(function(r){return '<tr><td class="nm">'+r.b.id+' · '+esc(r.b.n)+'</td><td class="tr mono"><b>'+dec(r.s,1)+'</b></td><td><div class="meter terra"><i style="width:'+Math.round(r.s/tot*100)+'%"></i></div><div class="mono dim" style="font-size:11px;margin-top:3px">'+Math.round(r.s/tot*100)+'%</div></td><td>'+spark(r.v)+'</td><td class="tr mono">'+dec(r.s/n,1)+'</td></tr>'}).join('')+'</tbody></table></div></section>'+
-  '<section class="plate s12 tight"><div class="row" style="padding:8px 10px"><div class="cap grow">Lịch sử giao dịch hôm nay</div>'+[['all','Tất cả']].concat(methods.map(function(m){return [m,m]})).map(function(m){return '<button class="chip'+(S.aPc===m[0]?' on':'')+'" data-act="apm" data-m="'+m[0]+'">'+m[1]+'</button>'}).join('')+'</div><div class="tw"><table class="tbl"><thead><tr><th>Mã GD</th><th>Giờ</th><th>Đơn</th><th>Chi nhánh</th><th>Phương thức</th><th class="tr">Số tiền</th><th>Trạng thái</th></tr></thead><tbody>'+
-  tx.map(function(t){var c={'Đã thanh toán':'ok','Đã thu':'ok','Chờ thu':'warn','Hoàn tiền':'bad'}[t.s];return '<tr><td class="mono nm">'+t.id+'</td><td class="mono">'+esc(t.t)+'</td><td class="mono">'+t.no.slice(-4)+'</td><td>'+esc(BM[t.br] ? BM[t.br].n : 'Chưa gán')+'</td><td>'+esc(t.m)+'</td><td class="tr mono">'+(t.a<0?'− ':'')+money(Math.abs(t.a))+'</td><td>'+pill(t.s,c)+'</td></tr>'}).join('')+'</tbody></table></div></section></div>';
+V['a-rep']={dj:['/api/admin/reports/?days=7|14','api_admin_reports','Đơn hoàn thành và PaymentTransaction trong cơ sở dữ liệu'],html:function(){
+  var report=window.adminReport;
+  if(!report){
+    var message=window.adminReportError?'Không tải được dữ liệu báo cáo. Hãy thử tải lại.':'Đang tải báo cáo từ cơ sở dữ liệu…';
+    return ph('Báo cáo','Đơn hàng <span class="it">và thanh toán</span>','<button class="btn ghost" data-act="refreshReports">Làm mới</button>')+'<div class="empty">'+message+'</div>';
+  }
+  var n=report.days,summary=report.summary,series=report.series||[],branches=report.branches||[],transactions=report.transactions||[];
+  var methods=report.payment_methods||[],methodTotal=methods.reduce(function(sum,m){return sum+m.count},0);
+  var branchRows=branches.map(function(b){
+    var share=summary.order_value?Math.round(b.order_value/summary.order_value*100):0;
+    return '<tr><td class="nm">'+esc(b.id)+' · '+esc(b.name)+'</td><td class="tr mono">'+b.completed_orders+'</td><td class="tr mono"><b>'+dec(b.order_value/1000000,1)+'</b></td><td><div class="meter terra"><i style="width:'+share+'%"></i></div><div class="mono dim" style="font-size:11px;margin-top:3px">'+share+'%</div></td><td>'+spark(b.daily)+'</td><td class="tr mono">'+dec(b.order_value/1000000/n,1)+'</td></tr>';
+  }).join('');
+  var transactionRows=transactions.map(function(t){
+    var statusClass=t.status==='Đã thanh toán'?'ok':(t.status==='Đã hủy'?'bad':'warn');
+    return '<tr><td class="mono nm nw">'+esc(t.invoice_number)+'</td><td class="mono nw">'+esc(t.provider_transaction_id||'—')+'</td><td class="mono nw">'+esc(t.order_code)+'</td><td>'+esc(t.branch)+'</td><td>'+esc(t.payment_method)+'</td><td class="tr mono nw">'+money(t.amount)+'</td><td class="mono nw">'+esc(t.created_at)+'</td><td class="mono nw">'+esc(t.paid_at||'—')+'</td><td>'+pill(t.status,statusClass)+'</td></tr>';
+  }).join('');
+  var methodRows=methods.length?methods.map(function(m){return '<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--edge-soft)"><span>'+esc(m.name)+'</span><b class="mono">'+m.count+' · '+money(m.amount)+'</b></div>'}).join(''):'<div class="empty">Chưa có giao dịch thanh toán thành công trong kỳ.</div>';
+  return ph('Báo cáo · '+n+' ngày gần nhất','Đơn hoàn thành <span class="it">và thanh toán đã ghi nhận</span>','<div class="row"><button class="btn ghost" data-act="csv" data-w="rev">Xuất doanh thu CSV</button><button class="btn" data-act="csv" data-w="tx">Xuất giao dịch CSV</button></div>')+
+  '<div class="row" style="margin-bottom:18px">'+[['7','7 ngày'],['14','14 ngày']].map(function(r){return '<button class="chip'+(String(n)===r[0]?' on':'')+'" data-act="arange" data-r="'+r[0]+'">'+r[1]+'</button>'}).join('')+'</div>'+
+  '<div class="bento"><section class="plate s8"><div class="row" style="margin-bottom:10px"><h2 class="h3">Giá trị đơn hoàn thành theo ngày đặt</h2><span class="cap right">Triệu đồng · theo ngày tạo đơn</span></div>'+lineChart(series)+'</section>'+
+  '<section class="plate ink s4"><div class="cap">Giá trị đơn hoàn thành · '+n+' ngày</div><div class="num" style="font-size:42px;margin:10px 0">'+money(summary.order_value)+'</div><div class="mono" style="font-size:12px;opacity:.75">'+summary.completed_orders+' đơn hoàn thành · TB '+dec(summary.order_value/1000000/n,1)+' tr/ngày</div><hr class="foil" style="margin:18px 0"><div class="cap" style="margin-bottom:8px">Thanh toán đã xác nhận</div><div class="num" style="font-size:28px">'+money(summary.paid_amount)+'</div><div class="mono" style="font-size:12px;opacity:.75">'+summary.paid_transactions+' giao dịch có trạng thái đã thanh toán</div></section>'+
+  '<section class="plate s5"><div class="cap" style="margin-bottom:10px">Giao dịch thanh toán thành công theo phương thức · '+methodTotal+'</div>'+methodRows+'<p class="dim" style="font-size:11.5px;margin:10px 0 0">Giá trị đơn hoàn thành tính từ đơn đã giao. Thanh toán chỉ tính từ bản ghi PaymentTransaction đã xác nhận; tiền mặt COD không có bản ghi giao dịch riêng.</p></section>'+
+  '<section class="plate s7 tight"><div class="cap" style="padding:8px 10px">Giá trị đơn hoàn thành theo chi nhánh</div><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="tr">Đơn hoàn thành</th><th class="tr">Giá trị (tr)</th><th style="min-width:100px">Tỷ trọng</th><th>Xu hướng</th><th class="tr">TB/ngày (tr)</th></tr></thead><tbody>'+(branchRows||'<tr><td colspan="6"><div class="empty">Chưa có đơn hoàn thành trong kỳ.</div></td></tr>')+'</tbody></table></div></section>'+
+  '<section class="plate s12 tight"><div class="cap" style="padding:8px 10px">Giao dịch thanh toán có bản ghi trong kỳ · '+transactions.length+'</div><div class="tw"><table class="tbl"><thead><tr><th>Mã phiếu</th><th>Mã giao dịch cổng</th><th>Đơn</th><th>Chi nhánh</th><th>Phương thức</th><th class="tr">Số tiền</th><th>Tạo lúc</th><th>Đã thanh toán lúc</th><th>Trạng thái</th></tr></thead><tbody>'+(transactionRows||'<tr><td colspan="9"><div class="empty">Chưa có bản ghi giao dịch trong kỳ.</div></td></tr>')+'</tbody></table></div></section></div>';
 }};
-ACT.arange=function(d){S.aRange=d.r;render()};
-ACT.apm=function(d){S.aPc=d.m;render()};
+ACT.arange=function(d){S.aRange=d.r;window.adminReport=null;render();loadAdminReports()};
+ACT.refreshReports=function(){loadAdminReports()};
 ACT.csv=function(d){
+  var report=window.adminReport;if(!report)return;
   var rows,title;
-  if(d.w==='tx'){title='Giao dịch hôm nay (CSV)';rows=[['ma_gd','gio','don','chi_nhanh','phuong_thuc','so_tien','trang_thai']].concat(txns().map(function(t){return [t.id,t.t,t.no,t.br,t.m,t.a,t.s]}))}
-  else{var n=+S.aRange,lab=dayLabels(n);title='Doanh thu theo chi nhánh (CSV)';rows=[['ngay'].concat(BR.map(function(b){return b.id+'_trieu_dong'}))].concat(lab.map(function(l,i){return [l].concat(BR.map(function(b){return REV[b.id].slice(-n)[i]}))}))}
-  var csv=rows.map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
+  if(d.w==='tx'){
+    title='Giao dịch thanh toán trong kỳ (CSV)';
+    rows=[['ma_phieu','ma_giao_dich_cong','ma_don','chi_nhanh','phuong_thuc','so_tien_vnd','trang_thai','tao_luc','da_thanh_toan_luc']].concat(report.transactions.map(function(t){return [t.invoice_number,t.provider_transaction_id,t.order_code,t.branch,t.payment_method,t.amount,t.status,t.created_at,t.paid_at]}));
+  }else{
+    title='Đơn hoàn thành và thanh toán theo ngày (CSV)';
+    rows=[['ngay','don_hoan_thanh','gia_tri_don_hoan_thanh_vnd','giao_dich_da_thanh_toan','tien_da_thanh_toan_vnd'].concat(report.branches.map(function(b){return b.name+'_gia_tri_don_hoan_thanh_vnd'}))].concat(report.series.map(function(row,index){return [row.date,row.completed_orders,row.order_value,row.paid_transactions,row.paid_amount].concat(report.branches.map(function(b){return b.daily[index]||0}))}));
+  }
+  var csv=rows.map(function(r){return r.map(function(c){return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
   S.layer={k:'csv',title:title,csv:csv};renderLayer();
 };
-LAY.csv=function(l){return '<div class="mdl" role="dialog" aria-label="'+esc(l.title)+'"><div class="row" style="margin-bottom:10px"><h3 class="h3">'+esc(l.title)+'</h3><button class="btn ghost sm right" data-act="closeLayer">Đóng</button></div><p class="dim" style="font-size:13.5px;margin-bottom:12px">Bản xem trước không cho tải tệp trực tiếp. Sao chép nội dung CSV bên dưới. Trong Django, nút này trả về StreamingHttpResponse.</p><textarea id="csvt" class="in" rows="10" readonly style="font-family:var(--f-m);font-size:12px">'+esc(l.csv)+'</textarea><div class="row" style="margin-top:12px"><button class="btn terra" data-act="copycsv">Sao chép CSV</button></div></div>'};
+LAY.csv=function(l){return '<div class="mdl" role="dialog" aria-label="'+esc(l.title)+'"><div class="row" style="margin-bottom:10px"><h3 class="h3">'+esc(l.title)+'</h3><button class="btn ghost sm right" data-act="closeLayer">Đóng</button></div><p class="dim" style="font-size:13.5px;margin-bottom:12px">CSV được tạo từ dữ liệu báo cáo đã tải từ cơ sở dữ liệu. Sao chép nội dung bên dưới.</p><textarea id="csvt" class="in" rows="10" readonly style="font-family:var(--f-m);font-size:12px">'+esc(l.csv)+'</textarea><div class="row" style="margin-top:12px"><button class="btn terra" data-act="copycsv">Sao chép CSV</button></div></div>'};
 ACT.copycsv=function(){var t=$('#csvt');if(!t)return;t.select();try{navigator.clipboard.writeText(t.value).then(function(){toast('Đã sao chép CSV')},function(){toast('Đã chọn sẵn nội dung, nhấn Ctrl+C để sao chép')})}catch(e){toast('Đã chọn sẵn nội dung, nhấn Ctrl+C để sao chép')}};
 
 /* ================= ADMIN: CONFIG / RULES ================= */
@@ -889,6 +894,27 @@ function loadAdminOverview() {
         });
 }
 
+function loadAdminReports() {
+    var days = Number(window.S && window.S.aRange) === 14 ? 14 : 7;
+    return fetch('/api/admin/reports/?days=' + days, { credentials: 'same-origin' })
+        .then(function(response) {
+            if (!response.ok) throw new Error('Không tải được báo cáo quản trị.');
+            return response.json();
+        })
+        .then(function(data) {
+            window.adminReport = data;
+            window.adminReportError = false;
+            if (window.S && window.S.key === 'a-rep') window.render();
+            return data;
+        })
+        .catch(function(error) {
+            console.error('Lỗi tải báo cáo quản trị:', error);
+            window.adminReportError = true;
+            if (!window.adminReport && window.S && window.S.key === 'a-rep') window.render();
+            return null;
+        });
+}
+
 function syncAdminOrders() {
     return fetch('/api/admin/orders/', { credentials: 'same-origin' })
         .then(r => r.json())
@@ -903,7 +929,7 @@ function syncAdminOrders() {
 }
 
 // 7. Khởi tạo dữ liệu
-Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview()])
+Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview(), loadAdminReports()])
     .then(() => {
         return syncAdminOrders();
     })
@@ -970,6 +996,8 @@ ACT.reassign = function(d) {
 setInterval(function() {
     if (window.S && window.S.key === 'a-ctrl') {
         loadAdminOverview();
+    } else if (window.S && window.S.key === 'a-rep') {
+        loadAdminReports();
     } else if (window.S && (window.S.key === 'a-ord' || window.S.key === 'a-disp')) {
         syncAdminOrders();
     }
