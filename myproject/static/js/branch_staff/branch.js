@@ -7,6 +7,7 @@ var branchHistory=[];
 var branchTables=[];
 var branchDineInOrders=[];
 var branchSelectedTablePaymentMethod=null;
+var branchPrintedTableInvoiceSignatures={};
 var branchPurchaseHistory=[]; // Biến lưu lịch sử nhập hàng
 var branchProductsAvailability = []; // Biến lưu trạng thái món ăn thật từ DB
 
@@ -1199,9 +1200,10 @@ ACT['table-dialog'] = function(d) {
     var table = branchTables.filter(function(t){ return t.id == d.id })[0];
     if(!table) return;
 
-    var activeOrders = branchDineInOrders.filter(function(o){ return o.table_name === table.name && ['pending','preparing','served'].indexOf(o.status) > -1; });
+    var activeOrders = activeTableOrders(table);
     var tableStatus = table.status === 'occupied' || activeOrders.length > 0 ? 'occupied' : 'empty';
     var tableStatusLabel = tableStatus === 'occupied' ? 'Có khách' : 'Trống';
+    var invoicePrinted = tableStatus === 'occupied' && tableInvoiceWasPrinted(table, activeOrders);
     var totalAmount = activeOrders.reduce(function(sum, o){ return sum + o.total; }, 0);
     
     var itemsHtml = '';
@@ -1238,7 +1240,9 @@ ACT['table-dialog'] = function(d) {
                 <div class="cap" style="margin-bottom:8px">Trạng thái: ${pill(tableStatusLabel, tableStatus === 'empty' ? 'ok' : 'bad')}</div>
                 ${tableStatus === 'empty'
                   ? `<button class="btn terra" style="width:100%; max-width:150px;" onclick="toggleTableStatus(${table.id}, '${tableStatus}')">Đón khách</button>`
-                  : `<button class="btn terra" style="width:100%; max-width:150px;" onclick="openTableInvoice(${table.id})">In hóa đơn</button>`}
+                  : invoicePrinted
+                    ? `<button id="table-primary-action" class="btn terra" style="width:100%; max-width:150px;" onclick="openTablePaymentDialog(${table.id})">Thanh toán</button>`
+                    : `<button id="table-primary-action" class="btn terra" style="width:100%; max-width:150px;" onclick="openTableInvoice(${table.id})">In hóa đơn</button>`}
              </div>
              <div style="text-align:center;">
                 <img src="${qrImg}" alt="QR" style="width:100px;height:100px;border-radius:8px;border:1px solid var(--edge); cursor:pointer;" onclick="window.open('${qrImg}')" title="Bấm để xem/phóng to mã QR">
@@ -1266,11 +1270,13 @@ ACT['table-dialog'] = function(d) {
 window.openTableInvoice = function(tableId) {
     var table = branchTables.filter(function(t){ return t.id == tableId })[0];
     if (!table) return;
-    var activeOrders = branchDineInOrders.filter(function(order) {
-        return order.table_name === table.name && ['pending', 'preparing', 'served'].indexOf(order.status) > -1;
-    });
+    var activeOrders = activeTableOrders(table);
     if (!activeOrders.length) {
         toast('Bàn này không còn món cần thanh toán.');
+        return;
+    }
+    if (tableInvoiceWasPrinted(table, activeOrders)) {
+        window.openTablePaymentDialog(tableId);
         return;
     }
 
@@ -1299,22 +1305,67 @@ window.openTableInvoice = function(tableId) {
         created_at: new Date().toISOString(),
         items: invoiceItems
     };
-    openOrderInvoice(dineInReceipt,function(){openTablePaymentDialog(tableId)});
+    var invoiceSignature = tableInvoiceSignature(activeOrders);
+    openOrderInvoice(dineInReceipt,function(){
+        markTableInvoicePrinted(table, invoiceSignature);
+        var action = document.getElementById('table-primary-action');
+        if (action) {
+            action.textContent = 'Thanh toán';
+            action.onclick = function(){window.openTablePaymentDialog(tableId)};
+        }
+        toast('Đã in hóa đơn. Khi cần thu tiền, bấm “Thanh toán”.');
+    });
 };
+
+function activeTableOrders(table) {
+    return branchDineInOrders.filter(function(order) {
+        return order.table_name === table.name && ['pending', 'preparing', 'served'].indexOf(order.status) > -1;
+    });
+}
+
+function tableInvoiceStorageKey(table) {
+    return 'mq-printed-table-invoice:' + table.qr_code;
+}
+
+function tableInvoiceSignature(activeOrders) {
+    return JSON.stringify(activeOrders.slice().sort(function(a, b){return a.id - b.id}).map(function(order) {
+        return {
+            id: order.id,
+            total: Number(order.total || 0),
+            note: order.note || '',
+            items: (order.items || []).map(function(item) {
+                return [item.name, Number(item.quantity || 0), Number(item.unit_price || 0), item.note || ''];
+            })
+        };
+    }));
+}
+
+function tableInvoiceWasPrinted(table, activeOrders) {
+    var key = tableInvoiceStorageKey(table);
+    var signature = tableInvoiceSignature(activeOrders);
+    try {
+        if (window.localStorage.getItem(key) === signature) return true;
+    } catch (error) {}
+    return branchPrintedTableInvoiceSignatures[key] === signature;
+}
+
+function markTableInvoicePrinted(table, signature) {
+    var key = tableInvoiceStorageKey(table);
+    branchPrintedTableInvoiceSignatures[key] = signature;
+    try {
+        window.localStorage.setItem(key, signature);
+    } catch (error) {}
+}
 
 window.openTablePaymentDialog = function(tableId) {
     var table = branchTables.filter(function(t){ return t.id == tableId })[0];
     if (!table) return;
-    var activeOrders = branchDineInOrders.filter(function(order) {
-        return order.table_name === table.name && ['pending', 'preparing', 'served'].indexOf(order.status) > -1;
-    });
+    var activeOrders = activeTableOrders(table);
     if (!activeOrders.length) {
         toast('Bàn này không còn đơn cần thanh toán.');
         return;
     }
     var totalAmount = activeOrders.reduce(function(sum, order){ return sum + Number(order.total || 0); }, 0);
-    var detailsModal = document.getElementById('table-dialog-modal');
-    if (detailsModal) detailsModal.remove();
     branchSelectedTablePaymentMethod = null;
 
     var modalHtml = `
@@ -1407,6 +1458,8 @@ window.confirmTablePayment = function(tableId) {
         }
         var modal = document.getElementById('table-payment-modal');
         if (modal) modal.remove();
+        var detailsModal = document.getElementById('table-dialog-modal');
+        if (detailsModal) detailsModal.remove();
         toast('Đã thanh toán tiền mặt. Đơn đã hoàn thành.');
         return Promise.all([loadDineInOrders(), loadBranchTables()]).then(function(){ render(); });
     }).catch(function(error) {
