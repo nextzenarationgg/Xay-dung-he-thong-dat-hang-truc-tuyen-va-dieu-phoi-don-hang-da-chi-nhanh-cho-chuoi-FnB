@@ -158,8 +158,8 @@ def api_admin_branches(request):
                 "is_active": b.is_active, "is_accepting_orders": b.is_accepting_orders,
                 "max_capacity": b.max_capacity, "active_orders": active_orders,
                 "phone": b.phone or "Chưa có", "staff_count": staff_count,
-                "lat": float(b.latitude) if b.latitude else 21.0285,
-                "lng": float(b.longitude) if b.longitude else 105.8542
+                "lat": float(b.latitude) if b.latitude is not None else None,
+                "lng": float(b.longitude) if b.longitude is not None else None,
             })
         return JsonResponse({"branches": data})
         
@@ -244,17 +244,14 @@ def api_admin_orders(request):
         for log in o.dispatch_logs.all():
             snap.append({
                 "id": str(log.chosen_branch.id) if log.chosen_branch else "",
-                "ok": True, "score": float(log.score) if log.score else 0,
-                "dist": float(log.distance_km) if log.distance_km else 0, "why": log.reason
+                "ok": True,
+                "score": float(log.score) if log.score is not None else None,
+                "dist": float(log.distance_km) if log.distance_km is not None else None,
+                "why": log.reason
             })
-        if not snap and o.branch:
-            snap.append({"id": str(o.branch.id), "ok": True, "score": 100, "dist": 2.0, "why": "Tự động"})
-
         audit = [{"t": o.created_at.strftime('%H:%M'), "who": "Khách hàng", "ev": "Đặt đơn " + o.code}]
         if o.accepted_at:
             audit.append({"t": o.accepted_at.strftime('%H:%M'), "who": "Chi nhánh", "ev": "Đã xác nhận đơn"})
-        if o.status == 'completed':
-            audit.append({"t": o.created_at.strftime('%H:%M'), "who": "Shipper", "ev": "Giao thành công"})
 
         data.append({
             "no": o.code, "cust": o.customer.get_full_name() or o.customer.username,
@@ -262,12 +259,12 @@ def api_admin_orders(request):
             "items": items_data, "st": st, "pay": pay_map.get(o.payment_method, o.payment_method),
             "ps": "Đã thanh toán" if o.payment_status == 'paid' else "Chờ thanh toán",
             "t": o.created_at.strftime('%H:%M'), "ago": ago,
-            "lat": float(o.delivery_lat) if o.delivery_lat else 21.0285,
-            "lng": float(o.delivery_lng) if o.delivery_lng else 105.8542,
+            "lat": float(o.delivery_lat) if o.delivery_lat is not None else None,
+            "lng": float(o.delivery_lng) if o.delivery_lng is not None else None,
             "address": o.delivery_address,
             "sub": o.subtotal, "fee": o.delivery_fee, "total": o.total,
             "note": o.note, "ship": o.shipper.username if o.shipper else None,
-            "pt": [150, 272], "snap": snap, "audit": audit
+            "snap": snap, "audit": audit
         })
     return JsonResponse({"orders": data})
 

@@ -127,6 +127,17 @@ def cart_payload(cart):
 @require_http_methods(["GET"])
 def product_list(request):
     products = Product.objects.filter(is_active=True).order_by("code")
+    active_branch_count = Branch.objects.filter(is_active=True).count()
+    unavailable_counts = dict(
+        BranchProductAvailability.objects.filter(
+            product__in=products,
+            branch__is_active=True,
+            status=BranchProductAvailability.Status.OUT_OF_STOCK,
+        )
+        .values("product_id")
+        .annotate(count=Count("branch_id", distinct=True))
+        .values_list("product_id", "count")
+    )
     return JsonResponse(
         {
             "products": [
@@ -136,13 +147,63 @@ def product_list(request):
                     "category": product.category,
                     "price": product.price,
                     "description": product.description,
-                    # [CHANGE] Ưu tiên image_url (Drive/URL), fallback image file cũ
                     "image_url": product.display_image_url,
+                    "available_branches": max(0, active_branch_count - unavailable_counts.get(product.code, 0)),
+                    "total_branches": active_branch_count,
                 }
                 for product in products
             ]
         }
     )
+
+
+@login_required
+@require_http_methods(["GET", "PATCH"])
+def admin_product_list(request):
+    if request.user.role != "super_admin":
+        return JsonResponse({"error": "Chỉ quản trị viên tổng mới có quyền quản lý thực đơn."}, status=403)
+
+    if request.method == "PATCH":
+        data, error = parse_json(request)
+        if error:
+            return error
+        code = str(data.get("code", "")).strip()
+        if not code or not isinstance(data.get("is_active"), bool):
+            return JsonResponse({"error": "Thiếu mã món hoặc trạng thái hoạt động hợp lệ."}, status=400)
+        product = get_object_or_404(Product, code=code)
+        product.is_active = data["is_active"]
+        product.save(update_fields=["is_active"])
+        return JsonResponse({"ok": True, "code": product.code, "is_active": product.is_active})
+
+    products = Product.objects.all().order_by("code")
+    active_branch_count = Branch.objects.filter(is_active=True).count()
+    unavailable_counts = dict(
+        BranchProductAvailability.objects.filter(
+            product__in=products,
+            branch__is_active=True,
+            status=BranchProductAvailability.Status.OUT_OF_STOCK,
+        )
+        .values("product_id")
+        .annotate(count=Count("branch_id", distinct=True))
+        .values_list("product_id", "count")
+    )
+    return JsonResponse({
+        "products": [
+            {
+                "code": product.code,
+                "name": product.name,
+                "category": product.category,
+                "price": product.price,
+                "description": product.description,
+                "image_url": product.display_image_url,
+                "is_active": product.is_active,
+                "available_branches": max(0, active_branch_count - unavailable_counts.get(product.code, 0))
+                if product.is_active else 0,
+                "total_branches": active_branch_count,
+            }
+            for product in products
+        ]
+    })
 
 def order_payload(order):
     status_label = (
@@ -1320,7 +1381,10 @@ def branch_product_update(request, code):
         return JsonResponse({
             "code": product.code, 
             "name": product.name, 
+            "category": product.category,
             "price": product.price,
+            "description": product.description,
+            "is_active": product.is_active,
             # [CHANGE] Ưu tiên image_url, fallback image file cũ
             "image_url": product.display_image_url,
             "recipes": [{"name": r.ingredient_name, "qty": float(r.quantity_per_portion), "unit": r.unit} for r in recipes]
@@ -1328,11 +1392,24 @@ def branch_product_update(request, code):
         
     try:
         name = request.POST.get("name", "").strip()
+        category = request.POST.get("category", "").strip()
         price = request.POST.get("price")
+        description = request.POST.get("description", "").strip()
+        if price is not None:
+            try:
+                price = int(price)
+            except (TypeError, ValueError):
+                return JsonResponse({"error": "Giá món ăn không hợp lệ."}, status=400)
+            if price < 0:
+                return JsonResponse({"error": "Giá món ăn không được âm."}, status=400)
         if name: 
             product.name = name
+        if category:
+            product.category = category
         if price is not None:
-            product.price = int(price)
+            product.price = price
+        if "description" in request.POST:
+            product.description = description
         # [CHANGE] Nhận link Drive/URL từ form
         if 'image_url' in request.POST:
             product.image_url = normalize_drive_url(request.POST.get("image_url", ""))
@@ -1344,7 +1421,10 @@ def branch_product_update(request, code):
         return JsonResponse({
             "ok": True,
             "name": product.name,
+            "category": product.category,
             "price": product.price,
+            "description": product.description,
+            "is_active": product.is_active,
             # [CHANGE] Trả về URL ưu tiên
             "image_url": product.display_image_url,
         })
@@ -1392,9 +1472,14 @@ def admin_product_create(request):
         
         if not name or not category:
             return JsonResponse({"error": "Vui lòng nhập tên và danh mục món ăn."}, status=400)
+        try:
+            price = int(price)
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "Giá món ăn không hợp lệ."}, status=400)
+        if price < 0:
+            return JsonResponse({"error": "Giá món ăn không được âm."}, status=400)
             
         import random
-        import string
         while True:
             new_code = f"d{random.randint(100, 999)}"
             if not Product.objects.filter(code=new_code).exists():
@@ -1404,7 +1489,7 @@ def admin_product_create(request):
             code=new_code,
             name=name,
             category=category,
-            price=int(price),
+            price=price,
             description=description,
             is_active=True,
             # [CHANGE] Lưu link ảnh

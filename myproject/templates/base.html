@@ -18,7 +18,7 @@
     >
 
     <!-- CSS dùng chung -->
-    <link rel="stylesheet" href="{% static 'css/shared/base.css' %}">
+    <link rel="stylesheet" href="{% static 'css/shared/base.css' %}?v=20261220-ingredient-picker-up">
 
     {% if page_group == "branch_admin" or page_group == "branch_staff" %}
     <link rel="stylesheet" href="{% static 'css/branch_staff/branch.css' %}">
@@ -322,16 +322,16 @@
         })();
     </script>
 
-    <script defer src="{% static 'js/shared/app-core.js' %}"></script>
+    <script defer src="{% static 'js/shared/app-core.js' %}?v=20261220-product-catalog-fallback"></script>
     {% if page_group == "branch_admin" or page_group == "branch_staff" or page_group == "super_admin" %}
     <script defer src="{% static 'js/shared/branch-actions.js' %}"></script>
     {% endif %}
     {% if page_group == "branch_admin" or page_group == "branch_staff" %}
-    <script defer src="{% static 'js/branch_staff/branch.js' %}?v=20261219-dinein-invoice-before-pay"></script>
+    <script defer src="{% static 'js/branch_staff/branch.js' %}?v=20261220-real-database-catalog"></script>
     {% elif page_group == "super_admin" %}
-    <script defer src="{% static 'js/super_admin/admin.js' %}?v=20261220-report-day-click"></script>
+    <script defer src="{% static 'js/super_admin/admin.js' %}?v=20261220-ingredient-picker-up"></script>
     {% else %}
-    <script defer src="{% static 'js/customer/customer.js' %}"></script>
+    <script defer src="{% static 'js/customer/customer.js' %}?v=20261220-real-database-catalog"></script>
     {% endif %}
 
 </body>

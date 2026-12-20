@@ -39,6 +39,7 @@ function branchRequest(url,method,data){
 function loadBranchOrders(){
   return branchRequest('/api/branch/orders/','GET').then(function(payload){
     branchData=payload.branch;
+    if(branchData&&branchData.id!=null)S.br=String(branchData.id);
     branchOrders=payload.orders;
     branchShippers=payload.shippers;
     branchOrdersError='';
@@ -58,6 +59,13 @@ function fetchBranchProductsAvailability() {
     return Promise.all([availabilityRequest, catalogRequest]).then(function(results) {
         var imageByCode = {};
         var catalog = results[1] && results[1].products ? results[1].products : [];
+        if (catalog.length) {
+            setProductCatalog(catalog);
+        } else {
+            setProductCatalog((results[0].products || []).map(function(product) {
+                return { code: product.id, name: product.name, category: product.category, price: product.price, description: '', image_url: product.image_url };
+            }));
+        }
         catalog.forEach(function(product) {
             imageByCode[product.code] = product.image_url;
         });
@@ -748,7 +756,7 @@ V['b-menu']={dj:['/chi-nhanh/thuc-don/','branch/menu_availability.html','BranchM
   var b=BM[S.br], q=fold(S.bmq?S.bmq.trim():'');
   var branchLabel=app.getAttribute('data-branch-name')||b.n;
   
-  // Dùng dữ liệu từ API thay vì biến AV giả lập
+  // Trạng thái món được tải từ API của chi nhánh.
   var l = branchProductsAvailability.filter(function(p){ return !q || fold(p.name).indexOf(q)>-1 });
   
   var cnt={on:0,low:0,off:0};
@@ -833,7 +841,7 @@ V['b-inv']={dj:['/api/branch/ingredients/','branch/inventory.html','InventoryLis
   '<div class="row" style="margin-bottom:18px;justify-content:space-between; align-items:flex-end;">'+
     '<div class="fld grow" style="max-width:340px; margin-bottom:0;">'+
       '<label for="iq">Tìm nguyên liệu</label>'+
-      '<input id="iq" class="in" type="search" data-in="binvq" value="'+esc(S.binvQ||'')+'" placeholder="Gạo, xá xíu, mỳ…">'+
+      '<input id="iq" class="in" type="search" data-in="binvq" value="'+esc(S.binvQ||'')+'" placeholder="Tìm nguyên liệu…">'+
     '</div>'+
     '<button class="btn terra" data-act="open-add-ingredient">+ Thêm nguyên liệu</button>'+
   '</div>'+
@@ -941,7 +949,7 @@ ACT.saveinv = function() {
 
           <div class="fld" style="margin-bottom:20px;">
             <label for="inv-note">Mô tả (Lý do nhập/xuất kho)</label>
-            <textarea id="inv-note" class="in" rows="3" placeholder="VD: Nhập hàng từ NCC A, kiểm kê định kỳ..."></textarea>
+            <textarea id="inv-note" class="in" rows="3" placeholder="Ghi chú cho lần nhập kho"></textarea>
           </div>
 
           <div class="row" style="justify-content:flex-end; gap:10px;">
@@ -1000,12 +1008,12 @@ ACT['open-add-ingredient'] = function() {
 
           <div class="fld" style="margin-bottom:16px;">
             <label>Tên nguyên liệu <span style="color:red">*</span></label>
-            <input type="text" id="ai-name" class="in" style="width:100%;padding:10px;" placeholder="VD: Thịt bò, Gạo...">
+            <input type="text" id="ai-name" class="in" style="width:100%;padding:10px;" placeholder="Tên nguyên liệu">
           </div>
           
           <div class="fld" style="margin-bottom:16px;">
             <label>Đơn vị tính <span style="color:red">*</span></label>
-            <input type="text" id="ai-unit" class="in" style="width:100%;padding:10px;" placeholder="VD: kg, gram, quả...">
+            <input type="text" id="ai-unit" class="in" style="width:100%;padding:10px;" placeholder="Đơn vị tính">
           </div>
 
           <!-- [CHANGE] Đã thay thế ô Định mức tối thiểu bằng Đơn giá nhập -->
@@ -1484,7 +1492,7 @@ window.toggleTableStatus = function(tableId, currentStatus) {
 };
 
 ACT['add-table']=function(){
-  var name = prompt("Nhập tên bàn (VD: Bàn 01, VIP 1):");
+    var name = prompt("Nhập tên bàn:");
   if(!name) return;
   branchRequest('/api/branch/tables/','POST',{name:name}).then(function(){
     toast('Đã tạo bàn '+name);

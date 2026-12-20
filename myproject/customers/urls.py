@@ -20,6 +20,7 @@ urlpatterns = [
     path("customer/signin/", views_prototype.signin_signup, name="customer_signin_signup"),
     path("customer/logout/", views_prototype.logout_customer, name="customer_logout"),
     path("api/products/", order_views.product_list, name="product_list"),
+    path("api/admin/products/", order_views.admin_product_list, name="admin_product_list"),
     path("api/cart/", order_views.cart_detail, name="cart_detail"),
     path("api/cart/items/<str:product_code>/", order_views.cart_item, name="cart_item"),
     path("api/orders/", order_views.order_list_create, name="order_list_create"),

@@ -22,18 +22,7 @@ function sideAdmin(){
 }
 
 /* ================= ADMIN: CONTROL ROOM ================= */
-S.aFeat=null;S.manual=0;S.aDisp=null;
-var SIMN=['Lương Bảo Châu','Tạ Quốc Việt','Kiều Thanh Tâm','Đoàn Hữu Phước','Cao Mỹ Duyên','Lý Trọng Nghĩa'];
-var SIMI=[[['d1',1],['d10',1]],[['d6',1],['d3',1]],[['d4',2],['d9',1]],[['d2',1],['d11',2]],[['d3',2],['d14',2]],[['d5',1],['d8',1],['d12',1]]];
-var SIMA=['A1','A2','A4','A5','A3','A1'];
-function simOrder(){
-  var i=S.simN%SIMN.length,items=SIMI[i],ak=SIMA[i],res=evalBranches(items,ak),w=res.filter(function(r){return r.ok})[0];
-  S.simN++;
-  if(!w){toast('Đơn mô phỏng không có bếp phù hợp ('+ADDR[ak].l+')');return null}
-  var no='MQ-261012-0'+(ORDN++),o=mkO(no,SIMN[i],String(100+S.simN*37).slice(-3),w.b.id,items,0,['Ví MoMo','Tiền mặt','Chuyển khoản'][i%3],0,ak,hm(NOW+1+S.simN));
-  o.mine=false;o.prep=w.prep;o.snap=res.map(function(r){return {id:r.b.id,ok:r.ok,score:r.score,dist:r.dist,why:r.reasons[0]||''}});o.audit=buildAudit(o);orders.unshift(o);
-  S.aFeat=o.no;toast('Đơn '+no.slice(-4)+' → Miêu Quán '+w.b.n+' (điểm '+w.score+')');return o;
-}
+S.aDisp=null;
 function overviewRevenueChart(series){
   var W=680,H=230,L=52,R=18,T=18,B=34,n=series.length;
   if(!n)return '<div class="empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
@@ -63,83 +52,87 @@ V['a-ctrl']={dj:['/api/admin/overview/','api_admin_overview','Số liệu tổng
     return '<tr><td>'+pill(o.type||'Đơn online',o.type==='Tại bàn'?'terra':'mute')+'</td><td class="nm mono nw">'+esc(o.code)+'</td><td class="mono nw">'+esc(o.created_at)+'</td><td>'+esc(o.customer)+'</td><td>'+esc(o.branch)+'</td><td style="min-width:180px"><div class="sub">'+esc((o.items||[]).join(' · ')||'Không có món')+'</div></td><td class="tr mono nw">'+money(o.total)+'</td><td><div>'+esc(o.payment_method)+'</div><div class="sub">'+esc(o.payment_status)+'</div></td><td>'+status+'</td></tr>';
   }).join('');
   var completedRevenue=series.reduce(function(sum,row){return sum+(Number(row.revenue)||0)},0);
-  return '<div class="ctrl"><div class="ctrlh"><span class="live">TỔNG QUAN</span><div class="grow"><div style="font:800 20px var(--f-d);font-stretch:118%">Tổng quan toàn chuỗi</div><div class="cap">Dữ liệu từ cơ sở dữ liệu · cập nhật '+esc(data.updated_at||'')+'</div></div><button class="btn ghost" data-act="refreshOverview">Làm mới</button></div>'+
+  return '<div class="ctrl"><div class="ctrlh"><span class="live">TỔNG QUAN</span><div class="grow"><div style="font:800 20px var(--f-d);font-stretch:118%">Tổng quan toàn chuỗi</div><div class="cap"><br>Dữ liệu từ cơ sở dữ liệu · cập nhật '+esc(data.updated_at||'')+'</div></div><button class="btn ghost" data-act="refreshOverview">Làm mới</button></div>'+
   '<div class="kstrip kstrip-4"><div><div class="cap">Đơn đặt hôm nay</div><div class="num">'+(today.orders||0)+'</div><div class="d">Tất cả trạng thái</div></div><div><div class="cap">Đang xử lý</div><div class="num">'+(today.active_orders||0)+'</div><div class="d">Từ chờ tiếp nhận đến đang giao</div></div><div><div class="cap">Hoàn thành hôm nay</div><div class="num">'+(today.completed_orders||0)+'</div><div class="d">Theo ngày đặt đơn</div></div><div><div class="cap">Doanh thu hoàn thành</div><div class="num" style="font-size:clamp(22px,2.5vw,36px)">'+money(today.revenue||0)+'</div><div class="d">Đơn hoàn thành hôm nay</div></div></div>'+
   '<div class="bento" style="padding:16px"><section class="plate s6"><div class="row" style="margin-bottom:8px"><h2 class="h3 grow">Doanh thu đơn hoàn thành · 7 ngày</h2><span class="cap">Tổng '+money(completedRevenue)+'</span></div><div class="cap" style="margin-bottom:8px">Tính theo ngày tạo đơn · chỉ cộng đơn đã hoàn thành</div>'+overviewRevenueChart(series)+'</section>'+
   '<section class="plate s6 tight"><div class="cap" style="padding:8px 10px">Chi nhánh · '+branches.length+' điểm bán</div><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th>Trạng thái</th><th class="tr">Đơn hôm nay (mọi trạng thái)</th><th class="tr">Đang xử lý / sức chứa</th><th class="tr">Nhân sự</th></tr></thead><tbody>'+(branchRows||'<tr><td colspan="5"><div class="empty">Chưa có chi nhánh.</div></td></tr>')+'</tbody></table></div></section>'+
   '<section class="plate s12 tight"><div class="cap" style="padding:8px 10px">10 đơn mới nhất</div><div class="tw"><table class="tbl"><thead><tr><th>Loại</th><th>Mã đơn</th><th>Thời gian</th><th>Khách hàng / bàn</th><th>Chi nhánh</th><th>Món</th><th class="tr">Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead><tbody>'+(orderRows||'<tr><td colspan="9"><div class="empty">Chưa có đơn hàng.</div></td></tr>')+'</tbody></table></div></section></div></div>';
 }};
 ACT.refreshOverview=function(){loadAdminOverview()};
-ACT.sim=function(){simOrder();render()};
 
 /* ================= ADMIN: DISPATCH BOARD ================= */
 V['a-disp']={dj:['/quan-tri/dieu-phoi/','admin/dispatch_board.html','DispatchBoardView + POST /quan-tri/don/<id>/reassign/'],html:function(){
-  var live=orders.filter(function(o){return !o.hist}),wait=live.filter(function(o){return o.st<=1&&o.st>=0});
-  var sel=oBy(S.aDisp)||wait[0]||live[0],res=sel?evalBranches(sel.items,sel.ak):[];
-  var canMove=sel&&sel.st>=0&&sel.st<=1;
-  var hist=live.slice().sort(function(x,y){return x.ago-y.ago}).slice(0,10);
-  return ph('Điều phối đơn · '+wait.length+' đơn chưa vào bếp','Hàng đợi <span class="it">điều phối</span>','<button class="btn terra" data-act="sim">+ Mô phỏng đơn mới</button>')+
-  '<div class="split"><section class="plate tight"><div class="cap" style="padding:8px 10px">Đơn chờ xác nhận hoặc vừa xác nhận</div><div class="tw"><table class="tbl"><thead><tr><th>Đơn</th><th>Bếp hiện tại</th><th>Trạng thái</th></tr></thead><tbody>'+
-  (wait.length?wait.map(function(o){return '<tr data-act="adsel" data-no="'+o.no+'" class="'+(sel&&sel.no===o.no?'sel':'')+'"><td class="nm mono">'+o.no.slice(-4)+'<div class="sub">'+esc(o.cust)+'</div></td><td>'+esc(BM[o.br] ? BM[o.br].n : 'Chưa gán')+'</td><td>'+stPill(o.st)+'</td></tr>'}).join(''):'<tr><td colspan="3"><div class="empty">Không có đơn chờ.</div></td></tr>')+'</tbody></table></div></section>'+
-  '<section class="plate">'+(sel?'<div class="row"><b class="num" style="font-size:22px">'+sel.no+'</b>'+stPill(sel.st)+'</div><div class="dim" style="font-size:13.5px;margin:6px 0 14px">'+esc(itemsText(sel.items))+' · giao tới '+esc(sel.address || 'Địa chỉ khách hàng')+'</div>'+gateMatrix(res)+
-  '<div class="cap" style="margin:16px 0 8px">Chuyển bếp thủ công</div>'+(canMove?'<div class="acts">'+res.filter(function(r){return r.ok&&r.b.id!==sel.br}).map(function(r){return '<button class="btn sm ghost" data-act="reassign" data-no="'+sel.no+'" data-b="'+r.b.id+'">Chuyển sang '+esc(r.b.n)+' ('+r.score+')</button>'}).join('')+(res.filter(function(r){return r.ok&&r.b.id!==sel.br}).length?'':'<span class="dim">Không còn chi nhánh đủ điều kiện khác.</span>')+'</div>':'<p class="dim" style="font-size:13.5px">Chỉ chuyển được khi bếp chưa bắt đầu chế biến.</p>'):'<div class="empty">Chưa có đơn.</div>')+'</section></div>'+
-  '<section class="plate tight" style="margin-top:22px"><div class="cap" style="padding:8px 10px">Lịch sử phân bổ gần nhất</div><div class="tw"><table class="tbl"><thead><tr><th>Giờ</th><th>Đơn</th><th>Bếp được chọn</th><th class="tr">Khoảng cách</th><th class="tr">Điểm</th><th>Cách chọn</th></tr></thead><tbody>'+
-  hist.map(function(o){var w=o.snap.filter(function(s){return s.id===o.br})[0];return '<tr><td class="mono">'+esc(o.t)+'</td><td class="nm mono">'+o.no.slice(-4)+'</td><td>'+esc(BM[o.br] ? BM[o.br].n : 'Chưa gán')+'</td><td class="tr mono">'+dec(o.dist)+' km</td><td class="tr mono">'+(w?w.score:'—')+'</td><td>'+(o.manual?pill('Thủ công','warn'):pill('Tự động','ok'))+'</td></tr>'}).join('')+'</tbody></table></div></section>';
+  var wait=orders.filter(function(order){return order.st===0||order.br==='ALL'});
+  var sel=wait.filter(function(order){return order.no===S.aDisp})[0]||wait[0];
+  var dispatchRows=sel&&Array.isArray(sel.snap)?sel.snap:[];
+  return ph('Điều phối đơn · '+wait.length+' đơn đang chờ','Hàng đợi <span class="it">đơn từ hệ thống</span>')+
+  '<div class="split"><section class="plate tight"><div class="cap" style="padding:8px 10px">Đơn chờ tiếp nhận hoặc chưa được gán chi nhánh</div><div class="tw"><table class="tbl"><thead><tr><th>Đơn</th><th>Chi nhánh</th><th>Trạng thái</th></tr></thead><tbody>'+
+  (wait.length?wait.map(function(order){return '<tr data-act="adsel" data-no="'+esc(order.no)+'" class="'+(sel&&sel.no===order.no?'sel':'')+'"><td class="nm mono">'+esc(order.no)+'<div class="sub">'+esc(order.cust)+'</div></td><td>'+esc(BM[order.br]?BM[order.br].n:'Chưa gán')+'</td><td>'+stPill(order.st)+'</td></tr>'}).join(''):'<tr><td colspan="3"><div class="empty">Không có đơn đang chờ.</div></td></tr>')+'</tbody></table></div></section>'+
+  '<section class="plate">'+(sel?'<div class="row"><b class="num" style="font-size:22px">'+esc(sel.no)+'</b>'+stPill(sel.st)+'</div><div class="dim" style="font-size:13.5px;margin:6px 0 14px">'+esc(itemsText(sel.items))+'</div><div class="il"><span class="dim">Khách hàng</span><span>'+esc(sel.cust)+'</span></div><div class="il"><span class="dim">Địa chỉ giao</span><span>'+esc(sel.address||'Chưa có địa chỉ')+'</span></div><div class="il"><span class="dim">Chi nhánh hiện tại</span><span>'+esc(BM[sel.br]?BM[sel.br].n:'Chưa gán')+'</span></div>':'<div class="empty">Chưa chọn đơn.</div>')+'</section></div>'+
+  (sel?'<section class="plate tight" style="margin-top:22px"><div class="cap" style="padding:8px 10px">Bản ghi điều phối đã lưu</div><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="tr">Khoảng cách</th><th class="tr">Điểm</th><th>Kết quả</th></tr></thead><tbody>'+
+    (dispatchRows.length?dispatchRows.map(function(row){return '<tr><td>'+esc(BM[row.id]?BM[row.id].n:row.id)+'</td><td class="tr mono">'+(row.dist==null?'—':dec(row.dist)+' km')+'</td><td class="tr mono">'+(row.score==null?'—':esc(String(row.score)))+'</td><td>'+esc(row.why||'Đã ghi nhận')+'</td></tr>'}).join(''):'<tr><td colspan="4"><div class="empty">Đơn này chưa có bản ghi điều phối chi tiết.</div></td></tr>')+'</tbody></table></div></section>':'');
 }};
 ACT.adsel=function(d){S.aDisp=d.no;render()};
-ACT.reassign=function(d){var o=oBy(d.no),from=BM[o.br],to=BM[d.b];o.br=d.b;o.dist=ADDR[o.ak].d[d.b];o.manual=true;S.manual++;o.audit.push({t:hm(NOW+1+o.audit.length),who:'Quản trị',ev:'Chuyển bếp từ '+(from?from.n:'Chưa gán')+' sang '+to.n});toast('Đã chuyển đơn '+o.no.slice(-4)+' sang '+to.n);render()};
 
 /* ================= ADMIN: BRANCHES ================= */
-function branchMini(b){
-  var pts=Object.keys(ADDR).slice(0,5).map(function(k){var a=ADDR[k],d=a.d[b.id]||2,ang=Math.atan2(a.pt[1]-b.y,a.pt[0]-b.x),r=d*13,x=150+r*Math.cos(ang),y=100+r*Math.sin(ang),inn=d<=b.radius;return '<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="3.5" fill="'+(inn?'#7ED2A2':'#F58C83')+'"/><text x="'+(x+6).toFixed(1)+'" y="'+(y+3).toFixed(1)+'" font-size="8">'+esc(a.l)+'</text>'}).join('');
-  var rr=Math.min((b.radius||10)*13,96);
-  return '<svg class="map" viewBox="0 0 300 200" role="img" aria-label="Vùng giao của chi nhánh"><path class="gl" d="M0 100h300M150 0v200"/><circle class="sa" cx="150" cy="100" r="'+rr+'"/>'+pts+'<rect x="144" y="94" width="12" height="12" fill="#F4E4AE" transform="rotate(45 150 100)"/><text x="12" y="192" font-size="9" style="fill:rgba(240,230,208,.55)">Bán kính '+(b.radius||10)+' km · xanh = trong vùng, đỏ = ngoài vùng</text></svg>';
-}
 V['a-br']={dj:['/quan-tri/chi-nhanh/','admin/branches.html','BranchAdminListView / BranchUpdateView (Django ModelForm)'],html:function(){
   var b=BM[S.aSel]||BR[0];
+  if(!b)return ph('Chi nhánh','Mạng lưới <span class="it">chi nhánh</span>')+'<div class="empty">Chưa có dữ liệu chi nhánh trong cơ sở dữ liệu.</div>';
   return ph('Chi nhánh · '+BR.length+' điểm bán','Mạng lưới <span class="it">chi nhánh</span>')+
   '<div class="split"><section class="plate tight"><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th>Mở cửa</th><th>Nhận đơn</th><th>Tải</th></tr></thead><tbody>'+
-  BR.map(function(x){var p=liveLoad(x)/(x.cap||1);return '<tr data-act="asel" data-id="'+x.id+'" class="'+(b.id===x.id?'sel':'')+'"><td><b class="nm">'+x.id+' · '+esc(x.n)+'</b><div class="sub">'+esc(x.addr)+'</div></td><td><button class="sw'+(x.open?' on':'')+'" data-act="bopen" data-id="'+x.id+'" aria-label="Mở cửa '+esc(x.n)+'"></button></td><td><button class="sw'+(x.accepting?' on':'')+'" data-act="accept" data-id="'+x.id+'" aria-label="Nhận đơn '+esc(x.n)+'"></button></td><td style="min-width:110px"><div class="meter '+loadCls(p)+'"><i style="width:'+Math.round(p*100)+'%"></i></div><div class="mono dim" style="font-size:11px;margin-top:3px">'+liveLoad(x)+'/'+(x.cap||1)+'</div></td></tr>'}).join('')+'</tbody></table></div></section>'+
+  BR.map(function(x){var p=liveLoad(x)/(x.cap||1);return '<tr data-act="asel" data-id="'+x.id+'" class="'+(b.id===x.id?'sel':'')+'"><td><b class="nm">'+esc(x.n)+'</b><div class="sub">'+esc(x.addr)+'</div></td><td><button class="sw'+(x.open?' on':'')+'" data-act="bopen" data-id="'+x.id+'" aria-label="Mở cửa '+esc(x.n)+'"></button></td><td><button class="sw'+(x.accepting?' on':'')+'" data-act="accept" data-id="'+x.id+'" aria-label="Nhận đơn '+esc(x.n)+'"></button></td><td style="min-width:110px"><div class="meter '+loadCls(p)+'"><i style="width:'+Math.round(p*100)+'%"></i></div><div class="mono dim" style="font-size:11px;margin-top:3px">'+liveLoad(x)+'/'+(x.cap||'—')+'</div></td></tr>'}).join('')+'</tbody></table></div></section>'+
   '<aside class="plate"><div class="cap">Chi tiết chi nhánh</div><h2 class="h2" style="margin:6px 0 10px">Miêu Quán <span class="it">'+esc(b.n)+'</span></h2>'+
-  '<div class="il"><span class="dim">Địa chỉ</span><span style="text-align:right">'+esc(b.addr)+'</span></div><div class="il"><span class="dim">Tọa độ</span><span class="mono">'+((b.lat||20.9).toFixed(4))+'°B, '+((b.lng||106.3).toFixed(4))+'°Đ</span></div><div class="il"><span class="dim">Giờ mở cửa</span><span class="mono">'+(b.hours||'08:00 - 22:00')+'</span></div><div class="il"><span class="dim">Quản lý</span><span>'+esc(b.mgr||'Quản lý')+' · '+(b.tel||'')+'</span></div><div class="il"><span class="dim">Nhân sự</span><span>'+(b.staff||0)+' người</span></div>'+
-  '<div class="fld" style="margin:16px 0"><label for="rad">Vùng giao: '+dec(b.radius||10)+' km</label><input id="rad" type="range" min="2" max="10" step=".5" value="'+(b.radius||10)+'" data-in="radius"></div>'+
-  '<div class="fld" style="margin-bottom:16px"><label for="capr">Sức chứa đồng thời: '+(b.cap||10)+' đơn</label><input id="capr" type="range" min="6" max="20" step="1" value="'+(b.cap||10)+'" data-in="cap"></div>'+'<div id="bmini">'+branchMini(b)+'</div></aside></div>';
+  '<div class="il"><span class="dim">Địa chỉ</span><span style="text-align:right">'+esc(b.addr||'Chưa có địa chỉ')+'</span></div><div class="il"><span class="dim">Tọa độ</span><span class="mono">'+(b.lat!=null&&b.lng!=null?Number(b.lat).toFixed(4)+'°B, '+Number(b.lng).toFixed(4)+'°Đ':'Chưa cấu hình')+'</span></div><div class="il"><span class="dim">Điện thoại</span><span>'+esc(b.tel||'Chưa có')+'</span></div><div class="il"><span class="dim">Nhân sự</span><span>'+(Number(b.staff)||0)+' người</span></div><div class="il"><span class="dim">Sức chứa đồng thời</span><span>'+(b.cap||'Chưa cấu hình')+' đơn</span></div></aside></div>';
 }};
-INP.radius=function(v){var b=BM[S.aSel];b.radius=+v;var l=$('label[for=rad]'),m=$('#bmini');if(l)l.textContent='Vùng giao: '+dec(b.radius)+' km';if(m)m.innerHTML=branchMini(b)};
-INP.cap=function(v){var b=BM[S.aSel];b.cap=+v;var l=$('label[for=capr]');if(l)l.textContent='Sức chứa đồng thời: '+b.cap+' đơn'};
-ACT.bopen=function(d){var b=BM[d.id];b.open=!b.open;toast(b.n+(b.open?': đã mở cửa':': đã đóng cửa, bị loại khỏi điều phối'));render()};
 
 /* ================= ADMIN: PRODUCTS ================= */
-S.sampleI=0;S.aPc='all';
+S.aPc='all';
 V['a-prod']={dj:['/quan-tri/mon-an/','admin/products.html','ProductAdminView + CategoryAdminView (ImageField → MEDIA_ROOT)'],html:function(){
   var q=fold(S.apq.trim()),l=D.filter(function(d){return (S.aPc==='all'||d.c===S.aPc)&&(!q||fold(d.n).indexOf(q)>-1)});
- return ph('Món ăn · '+D.length+' món · '+CATS.length+' danh mục','Danh mục <span class="it">toàn chuỗi</span>', 
+  var productLoadError=window.adminProductsError;
+  var rejectedProductCount=Math.max(0,(Number(window.adminProductsApiCount)||0)-(Number(window.adminProductsCatalogCount)||0));
+  var productLoadNotice=productLoadError
+    ? '<div class="plate" style="margin:0 0 16px;color:var(--ink)"><b>Không tải được danh sách món.</b><div class="sub" style="margin:6px 0 12px">'+esc(productLoadError)+'</div><button class="btn ghost sm" data-act="refreshAdminProducts">Thử tải lại</button></div>'
+    : (!D.length&&window.adminProductsApiCount===0
+      ? '<div class="plate" style="margin:0 0 16px;color:var(--ink)"><b>API hiện trả về 0 món.</b><div class="sub" style="margin-top:6px">Nếu bạn đã tạo món trong database khác, hãy kiểm tra ứng dụng đang kết nối database nào (DATABASE_URL hoặc SQLite local).</div><button class="btn ghost sm" data-act="refreshAdminProducts">Tải lại danh sách</button></div>'
+      : (rejectedProductCount>0
+        ? '<div class="plate" style="margin:0 0 16px;color:var(--ink)">Đã tải '+Number(window.adminProductsApiCount)+' bản ghi; '+rejectedProductCount+' bản ghi thiếu mã hoặc tên nên chưa thể hiển thị.</div>'
+        : ''));
+ return ph('Món ăn · '+D.length+' món · '+CATS.length+' danh mục','Danh mục <span class="it">từ cơ sở dữ liệu</span>',
     '<button class="btn terra" data-act="open-add-product">+ Thêm món mới</button>')+
+  productLoadNotice+
   '<div class="bento"><section class="plate s3"><div class="cap" style="margin-bottom:8px">Danh mục</div><div class="cats" style="display:flex;flex-direction:column"><button class="chip'+(S.aPc==='all'?' on':'')+'" style="margin-bottom:6px;text-align:left" data-act="apc" data-c="all">Tất cả<span class="n">'+D.length+'</span></button>'+
-  CATS.map(function(c){return '<div class="row" style="flex-wrap:nowrap;margin-bottom:6px"><button class="chip grow'+(S.aPc===c[0]?' on':'')+'" style="text-align:left" data-act="apc" data-c="'+c[0]+'">'+c[1]+'<span class="n">'+D.filter(function(d){return d.c===c[0]}).length+'</span></button><button class="sw'+(S.catHide[c[0]]?'':' on')+'" data-act="chide" data-c="'+c[0]+'" aria-label="Hiển thị danh mục '+c[1]+'"></button></div>'}).join('')+'</div><p class="mono dim" style="font-size:11.5px;margin-top:10px">Công tắc: hiển thị danh mục trên thực đơn khách.</p></section>'+
+  CATS.map(function(c){return '<button class="chip'+(S.aPc===c[0]?' on':'')+'" style="margin-bottom:6px;text-align:left" data-act="apc" data-c="'+esc(c[0])+'">'+esc(c[1])+'<span class="n">'+D.filter(function(d){return d.c===c[0]}).length+'</span></button>'}).join('')+'</div></section>'+
   '<section class="plate s9 tight"><div class="row" style="padding:6px 8px"><div class="fld grow" style="max-width:320px"><label for="pq">Tìm món</label><input id="pq" class="in" type="search" data-in="apq" value="'+esc(S.apq)+'" placeholder="Tên món…"></div></div><div class="tw"><table class="tbl"><thead><tr><th>Món</th><th>Danh mục</th><th>Giá (đ)</th><th>Bán toàn chuỗi</th><th>Chi nhánh đang bán</th><th>Thao tác</th></tr></thead><tbody>'+
-  l.map(function(d){
+  (l.length?l.map(function(d){
     var rawUrl = d.image_url;
     var imgSrc = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : rawUrl + '?t=' + Date.now()) : null;
     var fallbackSvg = art(d.id);
-    var imgHtml = imgSrc 
-      ? '<img src="'+imgSrc+'" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" onerror="this.onerror=null; this.outerHTML=\''+fallbackSvg.replace(/'/g, "\\'")+'\'">' 
+    var imgHtml = imgSrc
+      ? '<img src="'+imgSrc+'" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" onerror="this.onerror=null; this.outerHTML=\''+fallbackSvg.replace(/'/g, "\\'")+'\'">'
       : fallbackSvg;
-    return '<tr><td><div class="row" style="flex-wrap:nowrap"><div class="art" style="width:52px;height:52px;aspect-ratio:auto;border:1.5px solid var(--edge);flex:none">'+ imgHtml +'</div><div><b class="nm">'+esc(d.n)+'</b><div class="sub">'+esc(d.sub)+'</div></div></div></td><td>'+CATN[d.c]+'</td><td class="mono"><b>'+money(d.p)+'</b></td><td><button class="sw'+(d.global?' on':'')+'" data-act="gtoggle" data-id="'+d.id+'" aria-label="Bán toàn chuỗi '+esc(d.n)+'"></button></td><td class="mono">'+dishBranches(d.id)+' / 5</td><td><button class="btn sm ghost" data-act="admin-edit-product" data-code="'+d.id+'">Sửa</button></td></tr>'
-  }).join('')+'</tbody></table></div></section>'+
-  '<section class="plate s12 sunk"><div class="cap" style="margin-bottom:10px">Thêm món mới</div><div class="row" style="align-items:flex-end"><div class="fld grow" style="min-width:200px"><label for="nn">Tên món</label><input id="nn" class="in" placeholder="Ví dụ: Cơm thố gà xối mỡ"></div><div class="fld"><label for="np">Giá (đ)</label><input id="np" class="in" type="number" step="1000" value="55000" style="width:130px"></div><div class="fld"><label for="nc">Danh mục</label><select id="nc" class="in">'+CATS.map(function(c){return '<option value="'+c[0]+'">'+c[1]+'</option>'}).join('')+'</select></div><button class="btn terra" data-act="adddish">Thêm món</button></div></section></div>';
+    return '<tr><td><div class="row" style="flex-wrap:nowrap"><div class="art" style="width:52px;height:52px;aspect-ratio:auto;border:1.5px solid var(--edge);flex:none">'+ imgHtml +'</div><div><b class="nm">'+esc(d.n)+'</b><div class="sub">'+esc(d.sub)+'</div></div></div></td><td>'+esc(CATN[d.c]||d.c)+'</td><td class="mono"><b>'+money(d.p)+'</b></td><td><button class="sw'+(d.is_active?' on':'')+'" data-act="product-active" data-id="'+esc(d.id)+'" data-active="'+(!d.is_active)+'" aria-label="'+(d.is_active?'Ngừng bán ':'Bật bán ')+esc(d.n)+'"></button></td><td class="mono">'+dishBranches(d.id)+' / '+BR.length+'</td><td><button class="btn sm ghost" data-act="admin-edit-product" data-code="'+esc(d.id)+'">Sửa</button></td></tr>'
+  }).join(''):'<tr><td colspan="6"><div class="empty">'+(D.length?'Không có món khớp bộ lọc.':'Chưa có món trong cơ sở dữ liệu.')+'</div></td></tr>')+'</tbody></table></div></section></div>';
 }};
 INP.apq=function(v){S.apq=v;render()};
-INP.price=function(v,el){var d=DM[el.dataset.id];if(d)d.p=Math.max(0,parseInt(v,10)||0)};
 ACT.apc=function(d){S.aPc=d.c;render()};
-ACT.chide=function(d){S.catHide[d.c]=!S.catHide[d.c];toast(CATN[d.c]+(S.catHide[d.c]?': đã ẩn khỏi thực đơn khách':': đã hiển thị'));render()};
-ACT.gtoggle=function(d){var x=DM[d.id];x.global=!x.global;toast(x.n+(x.global?': bán lại toàn chuỗi':': ngưng bán toàn chuỗi, mọi bếp bị loại với món này'));render()};
-ACT.adddish=function(){
-  var n=$('#nn').value.trim(),p=parseInt($('#np').value,10)||0,c=$('#nc').value;
-  if(!n){toast('Nhập tên món');return}
-  var base=D.filter(function(d){return d.c===c})[0],id='d'+(D.length+1);
-  var d={id:id,n:n,c:c,p:p,k:base.k,v:base.v,t:10,pop:99,tag:'Mới',sub:'Món mới thêm, chờ cập nhật mô tả',desc:'Món mới thêm. Cập nhật mô tả và ảnh thật ở bước hoàn thiện.',global:true};
-  D.push(d);DM[id]=d;BR.forEach(function(b){AV[b.id][id]='on'});S.aPc='all';toast('Đã thêm '+n);render();
+ACT.refreshAdminProducts=function(){
+  loadProducts().then(function(){
+    render();
+    toast('Đã tải lại danh sách món.');
+  }).catch(function(error){
+    render();
+    toast(error.message||'Không tải được danh sách món.');
+  });
+};
+ACT['product-active']=function(d){
+  var product=DM[d.id];
+  if(!product)return;
+  fetch('/api/admin/products/',{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()||''},body:JSON.stringify({code:product.id,is_active:d.active==='true'})})
+    .then(function(response){return response.json().then(function(data){if(!response.ok)throw new Error(data.error||'Không cập nhật được trạng thái món.');return data})})
+    .then(function(){return loadProducts()})
+    .then(function(){toast('Đã cập nhật trạng thái bán của món.');render()})
+    .catch(function(error){toast(error.message||'Không cập nhật được trạng thái món.')});
 };
 
 /* ================= ADMIN: ORDERS ================= */
@@ -147,11 +140,13 @@ V['a-ord']={dj:['/quan-tri/don-hang/','admin/orders.html','AdminOrderListView (d
   var q=fold(S.aq.trim());
   var l=orders.filter(function(o){return (S.aBr==='all'||o.br===S.aBr)&&(S.aSt==='all'||String(o.st)===S.aSt)&&(S.aPay==='all'||o.pay===S.aPay)&&(!q||fold(o.no+' '+o.cust+' '+o.tel+' '+itemsText(o.items)).indexOf(q)>-1)});
   var sum=l.reduce(function(s,o){return s+(o.st>=0?o.total:0)},0);
+  var payOptions=['all'];
+  orders.forEach(function(order){if(order.pay&&payOptions.indexOf(order.pay)<0)payOptions.push(order.pay)});
   return ph('Đơn hàng toàn chuỗi · '+l.length+' kết quả','Tra cứu <span class="it">đơn hàng</span>')+
   '<div class="row" style="margin-bottom:18px;align-items:flex-end"><div class="fld grow" style="max-width:320px"><label for="aq">Tìm kiếm</label><input id="aq" class="in" type="search" data-in="aq" value="'+esc(S.aq)+'" placeholder="Mã đơn, khách, món…"></div>'+
   '<div class="fld"><label for="ab">Chi nhánh</label><select id="ab" class="in" data-in="abr">'+branchOpt(S.aBr,true)+'</select></div>'+
   '<div class="fld"><label for="as">Trạng thái</label><select id="as" class="in" data-in="ast"><option value="all">Tất cả</option>'+ST.map(function(s,i){return '<option value="'+i+'"'+(S.aSt===String(i)?' selected':'')+'>'+s+'</option>'}).join('')+'<option value="-1"'+(S.aSt==='-1'?' selected':'')+'>Đã hủy</option></select></div>'+
-  '<div class="fld"><label for="ap">Thanh toán</label><select id="ap" class="in" data-in="apay">'+['all','Tiền mặt','Chuyển khoản','Ví MoMo'].map(function(p){return '<option value="'+p+'"'+(S.aPay===p?' selected':'')+'>'+(p==='all'?'Tất cả':p)+'</option>'}).join('')+'</select></div><div class="right tr"><div class="cap">Tổng giá trị</div><b class="num" style="font-size:26px">'+money(sum)+'</b></div></div>'+
+  '<div class="fld"><label for="ap">Thanh toán</label><select id="ap" class="in" data-in="apay">'+payOptions.map(function(p){return '<option value="'+esc(p)+'"'+(S.aPay===p?' selected':'')+'>'+(p==='all'?'Tất cả':esc(p))+'</option>'}).join('')+'</select></div><div class="right tr"><div class="cap">Tổng giá trị</div><b class="num" style="font-size:26px">'+money(sum)+'</b></div></div>'+
   '<section class="plate tight"><div class="tw"><table class="tbl"><thead><tr><th>Mã đơn</th><th>Thời gian</th><th>Khách</th><th>Chi nhánh</th><th>Món</th><th class="tr">Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead><tbody>'+
   (l.length?l.map(function(o){return '<tr data-act="oview" data-no="'+o.no+'"><td class="nm mono nw">'+o.no+'</td><td class="mono nw">'+esc(o.t)+'</td><td>'+esc(o.cust)+'</td><td>'+esc(BM[o.br] ? BM[o.br].n : 'Chưa gán')+'</td><td style="max-width:240px"><div class="sub" style="color:var(--ink-2)">'+esc(itemsText(o.items))+'</div></td><td class="tr mono nw">'+money(o.total)+'</td><td>'+esc(o.pay)+'</td><td>'+stPill(o.st)+'</td></tr>'}).join(''):'<tr><td colspan="8"><div class="empty">Không có đơn khớp bộ lọc.</div></td></tr>')+'</tbody></table></div></section>';
 }};
@@ -162,9 +157,9 @@ LAY.ord=function(l){
   return '<div class="drw" role="dialog" aria-label="Chi tiết đơn"><div class="row" style="margin-bottom:6px"><b class="num" style="font-size:22px">'+o.no+'</b>'+stPill(o.st)+'<button class="btn ghost sm right" data-act="closeLayer">Đóng</button></div>'+
   '<div class="mono dim" style="font-size:12px;margin-bottom:14px">'+esc(o.t)+' · '+esc(o.cust)+' · '+esc(o.tel)+' · '+esc(o.pay)+' · '+esc(o.ps)+'</div>'+
   '<div class="plate flat" style="margin-bottom:18px"><div class="cap" style="margin-bottom:6px">Món</div>'+o.items.map(function(i){var d=DM[i[0]]||{n:'Món đã xóa',p:0};return '<div class="il"><span>'+esc(d.n)+' <b class="mono">× '+i[1]+'</b></span><span class="mono">'+money(d.p*i[1])+'</span></div>'}).join('')+'<div class="tot big"><span class="cap">Tổng</span><span class="num" style="font-size:24px">'+money(o.total)+'</span></div></div>'+
-  '<div class="cap" style="margin-bottom:8px">Lịch sử phân bổ khi đặt đơn</div><div class="tw" style="margin-bottom:18px"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="tr">Km</th><th>Kết quả</th><th class="tr">Điểm</th></tr></thead><tbody>'+
-  o.snap.map(function(s){var ch=s.id===o.br;return '<tr class="'+(ch?'sel':'')+'"><td class="nm">'+(ch?'▸ ':'')+esc(BM[s.id] ? BM[s.id].n : 'Không rõ')+'</td><td class="tr mono">'+dec(s.dist)+'</td><td>'+(s.ok?pill(ch?'Được chọn':'Đủ điều kiện',ch?'terra':'ok'):'<span class="rsn" style="margin:0">'+esc(s.why)+'</span>')+'</td><td class="tr mono">'+(s.ok?s.score:'—')+'</td></tr>'}).join('')+'</tbody></table></div>'+
-  '<div class="cap" style="margin-bottom:10px">Nhật ký trạng thái</div><ul class="audit">'+o.audit.map(function(x){return '<li><time>'+x.t+' · '+esc(x.who)+'</time>'+esc(x.ev)+'</li>'}).join('')+'</ul></div>';
+  '<div class="cap" style="margin-bottom:8px">Lịch sử phân bổ khi đặt đơn</div>'+(o.snap&&o.snap.length?'<div class="tw" style="margin-bottom:18px"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="tr">Km</th><th>Ghi chú</th><th class="tr">Điểm</th></tr></thead><tbody>'+
+  o.snap.map(function(s){var ch=s.id===o.br;return '<tr class="'+(ch?'sel':'')+'"><td class="nm">'+(ch?'▸ ':'')+esc(BM[s.id] ? BM[s.id].n : s.id)+'</td><td class="tr mono">'+(s.dist==null?'—':dec(s.dist))+'</td><td>'+esc(s.why||'Đã ghi nhận')+'</td><td class="tr mono">'+(s.score==null?'—':esc(String(s.score)))+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="empty" style="margin-bottom:18px">Không có bản ghi phân bổ chi tiết cho đơn này.</div>')+
+  '<div class="cap" style="margin-bottom:10px">Nhật ký trạng thái</div>'+(o.audit&&o.audit.length?'<ul class="audit">'+o.audit.map(function(x){return '<li><time>'+esc(x.t)+' · '+esc(x.who)+'</time>'+esc(x.ev)+'</li>'}).join('')+'</ul>':'<div class="empty">Chưa có nhật ký trạng thái.</div>')+'</div>';
 };
 
 /* ================= ADMIN: USERS ================= */
@@ -223,7 +218,7 @@ V['a-rep']={dj:['/api/admin/reports/?days=7|14','api_admin_reports','Đơn hoàn
   return ph('Báo cáo · '+n+' ngày gần nhất','Đơn hoàn thành <span class="it">và thanh toán đã ghi nhận</span>','<div class="row"><button class="btn ghost" data-act="csv" data-w="rev">Xuất doanh thu CSV</button><button class="btn" data-act="csv" data-w="tx">Xuất giao dịch CSV</button></div>')+
   '<div class="row" style="margin-bottom:18px">'+[['7','7 ngày'],['14','14 ngày']].map(function(r){return '<button class="chip'+(String(n)===r[0]?' on':'')+'" data-act="arange" data-r="'+r[0]+'">'+r[1]+'</button>'}).join('')+'</div>'+
   '<div class="bento"><section class="plate s8"><div class="row" style="margin-bottom:10px"><h2 class="h3">Giá trị đơn hoàn thành và đơn tại bàn đã thu</h2><span class="cap right">Triệu đồng</span></div><div class="cap" style="margin-bottom:8px">Đơn giao: theo ngày đặt · đơn tại bàn: theo ngày thanh toán · bấm một điểm để xem theo ngày</div>'+lineChart(series,S.aReportDate)+'</section>'+
-  '<section class="plate ink s4"><div class="row"><div class="cap">Giá trị đơn hoàn thành · '+(selectedDay?selectedDateLabel:n+' ngày')+'</div>'+(selectedDay?'<button class="btn ghost sm" data-act="clearReportDay">Cả kỳ</button>':'')+'</div><div class="num" style="font-size:42px;margin:10px 0">'+money(selectedDay?selectedDay.order_value:summary.order_value)+'</div><div class="mono" style="font-size:12px;opacity:.75">'+(selectedDay?selectedDay.completed_orders+' đơn hoàn thành trong ngày':summary.completed_orders+' đơn hoàn thành · TB '+dec(summary.order_value/1000000/n,1)+' tr/ngày')+'</div><hr class="foil" style="margin:18px 0"><div class="cap" style="margin-bottom:8px">Thanh toán đã xác nhận</div><div class="num" style="font-size:28px">'+money(selectedDay?selectedDay.paid_amount:summary.paid_amount)+'</div><div class="mono" style="font-size:12px;opacity:.75">'+(selectedDay?selectedDay.paid_transactions+' giao dịch đã thanh toán trong ngày':summary.paid_transactions+' giao dịch có trạng thái đã thanh toán')+'</div></section>'+
+  '<section class="plate ink s4"><div class="row"><div class="cap">Giá trị đơn hoàn thành · '+(selectedDay?selectedDateLabel:n+' ngày')+'</div>'+(selectedDay?'<button class="btn ghost sm" data-act="clearReportDay" style="color:#848380">Tổng kết cả kỳ</button>':'')+'</div><div class="num" style="font-size:42px;margin:10px 0">'+money(selectedDay?selectedDay.order_value:summary.order_value)+'</div><div class="mono" style="font-size:12px;opacity:.75">'+(selectedDay?selectedDay.completed_orders+' đơn hoàn thành trong ngày':summary.completed_orders+' đơn hoàn thành · TB '+dec(summary.order_value/1000000/n,1)+' tr/ngày')+'</div><hr class="foil" style="margin:18px 0"><div class="cap" style="margin-bottom:8px">Thanh toán đã xác nhận</div><div class="num" style="font-size:28px">'+money(selectedDay?selectedDay.paid_amount:summary.paid_amount)+'</div><div class="mono" style="font-size:12px;opacity:.75">'+(selectedDay?selectedDay.paid_transactions+' giao dịch đã thanh toán trong ngày':summary.paid_transactions+' giao dịch có trạng thái đã thanh toán')+'</div></section>'+
   '<section class="plate s5"><div class="cap" style="margin-bottom:10px">Giao dịch thanh toán thành công theo phương thức · '+methodTotal+'</div>'+methodRows+'<p class="dim" style="font-size:11.5px;margin:10px 0 0">COD chỉ được ghi nhận là đã thu sau khi chi nhánh xác nhận giao hàng và thu tiền.</p></section>'+
   '<section class="plate s7 tight"><div class="cap" style="padding:8px 10px">Giá trị đơn hoàn thành theo chi nhánh</div><div class="tw"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="tr">Đơn hoàn thành</th><th class="tr">Giá trị (tr)</th><th style="min-width:100px">Tỷ trọng</th><th>Xu hướng</th><th class="tr">TB/ngày (tr)</th></tr></thead><tbody>'+(branchRows||'<tr><td colspan="6"><div class="empty">Chưa có đơn hoàn thành trong kỳ.</div></td></tr>')+'</tbody></table></div></section>'+
   '<section class="plate s12 tight"><div class="cap" style="padding:8px 10px">Giao dịch thanh toán và đơn online trong kỳ · '+transactions.length+'</div><div class="tw"><table class="tbl"><thead><tr><th>Loại bản ghi</th><th>Mã phiếu</th><th>Mã giao dịch cổng</th><th>Đơn</th><th>Chi nhánh</th><th>Phương thức</th><th class="tr">Số tiền</th><th>Tạo lúc</th><th>Đã thanh toán lúc</th><th>Trạng thái</th></tr></thead><tbody>'+(transactionRows||'<tr><td colspan="10"><div class="empty">Chưa có giao dịch hoặc đơn online trong kỳ.</div></td></tr>')+'</tbody></table></div></section></div>';
@@ -248,57 +243,29 @@ ACT.csv=function(d){
 LAY.csv=function(l){return '<div class="mdl" role="dialog" aria-label="'+esc(l.title)+'"><div class="row" style="margin-bottom:10px"><h3 class="h3">'+esc(l.title)+'</h3><button class="btn ghost sm right" data-act="closeLayer">Đóng</button></div><p class="dim" style="font-size:13.5px;margin-bottom:12px">CSV được tạo từ dữ liệu báo cáo đã tải từ cơ sở dữ liệu. Sao chép nội dung bên dưới.</p><textarea id="csvt" class="in" rows="10" readonly style="font-family:var(--f-m);font-size:12px">'+esc(l.csv)+'</textarea><div class="row" style="margin-top:12px"><button class="btn terra" data-act="copycsv">Sao chép CSV</button></div></div>'};
 ACT.copycsv=function(){var t=$('#csvt');if(!t)return;t.select();try{navigator.clipboard.writeText(t.value).then(function(){toast('Đã sao chép CSV')},function(){toast('Đã chọn sẵn nội dung, nhấn Ctrl+C để sao chép')})}catch(e){toast('Đã chọn sẵn nội dung, nhấn Ctrl+C để sao chép')}};
 
-/* ================= ADMIN: CONFIG / RULES ================= */
-var BASKETS=[['Cơm thố xá xíu + Nem nướng ×2',[['d1',1],['d3',2]]],['Mỳ cay hải sản ×2',[['d4',2]]],['Bún đậu mắm tôm + Chân gà',[['d6',1],['d9',1]]],['Cà phê muối ×2',[['d12',2]]]];
-function cfgWeights(){
-  var s=(RULES.wd+RULES.wl+RULES.wp)||1,sh=function(v){return Math.round(v/s*100)};
-  return '<div class="stack" aria-label="Tỷ trọng sau chuẩn hóa"><div style="flex:'+RULES.wd+' 1 0;background:var(--ink);color:var(--paper)">'+(RULES.wd?sh(RULES.wd)+'%':'')+'</div><div style="flex:'+RULES.wl+' 1 0;background:var(--terra)">'+(RULES.wl?sh(RULES.wl)+'%':'')+'</div><div style="flex:'+RULES.wp+' 1 0;background:var(--gold);color:#1B1305">'+(RULES.wp?sh(RULES.wp)+'%':'')+'</div></div><div class="row mono dim" style="font-size:11.5px;margin-top:8px;gap:14px"><span>■ Khoảng cách</span><span style="color:var(--terra-t)">■ Tải bếp</span><span style="color:var(--gold)">■ Thời gian chuẩn bị</span></div>';
-}
-function cfgPreview(){
-  var it=BASKETS[S.sampleI][1],res=evalBranches(it,S.sampleAddr),win=res.filter(function(r){return r.ok})[0];
-  return '<div class="row" style="margin-bottom:12px"><div class="grow"><div class="cap">Bếp được chọn</div><div style="font:800 24px var(--f-d);font-stretch:112%">'+(win?'Miêu Quán '+esc(win.b.n):'Không có bếp phù hợp')+'</div></div>'+(win?'<div class="tr"><div class="cap">Điểm</div><b class="num" style="font-size:34px;color:var(--terra-t)">'+win.score+'</b></div>':'')+'</div>'+
-  res.map(function(r,i){var sd=Math.round(r.sd*100),sl=Math.round(r.sl*100),sp=Math.round(r.sp*100);return '<div class="il" style="align-items:center;flex-wrap:wrap;'+(r.ok?'':'opacity:.5')+'"><span style="min-width:120px"><b>'+(r===win?'▸ ':'')+esc(r.b.n)+'</b><div class="mono dim" style="font-size:11px">'+dec(r.dist)+' km · '+Math.round(r.pct*100)+'% · ~'+r.prep+"'"+'</div>'+(r.ok?'':'<span class="rsn">'+esc(r.reasons[0])+'</span>')+'</span><span class="grow" style="min-width:160px;max-width:300px">'+(r.ok?'<div class="meter terra"><i style="width:'+r.score+'%"></i></div><div class="mono dim" style="font-size:10.5px;margin-top:4px">KC '+sd+' · Tải '+sl+' · CB '+sp+'</div>':'')+'</span><b class="num" style="font-size:22px;width:36px;text-align:right">'+(r.ok?r.score:'×')+'</b></div>'}).join('');
-}
-function slider(id,lab,min,max,step,val,unit,key){return '<div class="fld" style="margin-bottom:18px"><label for="'+id+'">'+lab+': <span id="lv_'+key+'" style="color:var(--ink)">'+val+unit+'</span></label><input id="'+id+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-in="cfg_'+key+'"></div>'}
-V['a-cfg']={dj:['/quan-tri/cau-hinh/dieu-phoi/','admin/dispatch_rules.html','DispatchRuleUpdateView (model DispatchRule, 1 bản ghi)'],html:function(){
-  return ph('Cấu hình · quy tắc điều phối','Trọng số <span class="it">chấm điểm</span>','<div class="row"><button class="btn ghost" data-act="cfgreset">Khôi phục mặc định</button><button class="btn terra" data-act="cfgsave">Lưu cấu hình</button></div>')+
-  '<div class="bento"><section class="plate s5"><div class="cap" style="margin-bottom:14px">Trọng số, sẽ được chuẩn hóa về 100%</div>'+
-  slider('w1','Khoảng cách',0,100,5,RULES.wd,'','wd')+slider('w2','Tải bếp',0,100,5,RULES.wl,'','wl')+slider('w3','Thời gian chuẩn bị',0,100,5,RULES.wp,'','wp')+'<div id="cfgw">'+cfgWeights()+'</div><hr class="rule" style="margin:22px 0 18px"><div class="cap" style="margin-bottom:14px">Ngưỡng loại và chuẩn hóa</div>'+
-  slider('t1','Loại khi tải vượt',60,100,5,RULES.maxLoad,'%','maxLoad')+slider('t2','Khoảng cách tối đa để chấm điểm',4,15,1,RULES.maxKm,' km','maxKm')+slider('t3','Thời gian chuẩn bị tối đa để chấm điểm',30,120,5,RULES.maxPrep,' phút','maxPrep')+
-  '<p class="mono dim" style="font-size:11.5px">Điều kiện loại cứng: đóng cửa, ngoài vùng giao, thiếu món. Hòa điểm chọn bếp gần hơn.</p></section>'+
-  '<section class="plate s7"><div class="row" style="margin-bottom:14px"><h2 class="h3 grow">Xem trước trực tiếp</h2></div><div class="f2" style="margin-bottom:16px"><div class="fld"><label for="sb">Giỏ hàng mẫu</label><select id="sb" class="in" data-in="sbasket">'+BASKETS.map(function(b,i){return '<option value="'+i+'"'+(S.sampleI===i?' selected':'')+'>'+b[0]+'</option>'}).join('')+'</select></div><div class="fld"><label for="sa">Địa chỉ giao mẫu</label><select id="sa" class="in" data-in="saddr">'+Object.keys(ADDR).slice(0,5).map(function(k){return '<option value="'+k+'"'+(S.sampleAddr===k?' selected':'')+'>'+esc(ADDR[k].l)+' · '+esc(ADDR[k].a.split(', ').slice(-2)[0])+'</option>'}).join('')+'</select></div></div><div id="cfgprev">'+cfgPreview()+'</div></section>'+
-  '<section class="s12"><div class="cap" style="margin-bottom:8px">Công thức cho đội phát triển (Django, services/dispatch.py)</div><div class="code"><span class="c"># Loại cứng: mở cửa, nhận đơn, trong vùng giao, đủ món, tải ≤ ngưỡng</span>\n<span class="k">def</span> score(b, order, r):\n    d = <span class="s">1</span> - min(b.distance_km(order) / r.max_km, <span class="s">1</span>)\n    l = <span class="s">1</span> - min(b.active_orders() / b.capacity, <span class="s">1</span>)\n    p = <span class="s">1</span> - min(b.prep_minutes(order) / r.max_prep, <span class="s">1</span>)\n    <span class="k">return</span> round(<span class="s">100</span> * (r.w_distance*d + r.w_load*l + r.w_prep*p)\n                 / (r.w_distance + r.w_load + r.w_prep))\n\n<span class="k">def</span> assign(order):\n    ok = [b <span class="k">for</span> b <span class="k">in</span> Branch.objects.eligible_for(order)]\n    best = max(ok, key=<span class="k">lambda</span> b: (score(b, order, rule), -b.distance_km(order)))\n    <span class="k">return</span> best</div></section></div>';
+/* ================= ADMIN: CONFIG ================= */
+V['a-cfg']={dj:['/api/admin/overview/','api_admin_overview','Quy tắc điều phối do máy chủ áp dụng'],html:function(){
+  return ph('Cấu hình điều phối','Quy tắc <span class="it">đang dùng trong hệ thống</span>')+
+    '<div class="plate"><p class="lead">Đơn hàng được phân chi nhánh theo bộ quy tắc hiện có trên máy chủ.</p><p class="dim">Các tham số tùy chỉnh chưa được lưu trong cơ sở dữ liệu, nên phần chỉnh sửa và xem trước đã được gỡ khỏi trang này.</p></div>';
 }};
-function cfgLive(key,v,unit){RULES[key]=+v;var e=$('#lv_'+key);if(e)e.textContent=v+unit;var w=$('#cfgw');if(w)w.innerHTML=cfgWeights();var p=$('#cfgprev');if(p)p.innerHTML=cfgPreview()}
-INP.cfg_wd=function(v){cfgLive('wd',v,'')};INP.cfg_wl=function(v){cfgLive('wl',v,'')};INP.cfg_wp=function(v){cfgLive('wp',v,'')};
-INP.cfg_maxLoad=function(v){cfgLive('maxLoad',v,'%')};INP.cfg_maxKm=function(v){cfgLive('maxKm',v,' km')};INP.cfg_maxPrep=function(v){cfgLive('maxPrep',v,' phút')};
-INP.sbasket=function(v){S.sampleI=+v;render()};INP.saddr=function(v){S.sampleAddr=v;render()};
-ACT.cfgreset=function(){Object.keys(RULES0).forEach(function(k){RULES[k]=RULES0[k]});toast('Đã khôi phục cấu hình mặc định');render()};
-ACT.cfgsave=function(){toast('Đã lưu: khoảng cách '+RULES.wd+', tải '+RULES.wl+', chuẩn bị '+RULES.wp+'. Áp dụng cho đơn mới.')};
 
 /* ================= ADMIN: CHỈNH SỬA MÓN ĂN (MODAL) ================= */
 ACT['admin-edit-product'] = function(d) {
   var code = d.code;
-  
+
   fetch('/api/admin/ingredients/', { credentials: 'same-origin' })
   .then(r => r.json())
   .then(function(ingData) {
     if (ingData.error) throw new Error(ingData.error);
-    window.currentIngredientsList = ingData.ingredients || []; 
-
-    var datalistHtml = '<datalist id="edit-ingredients-list">';
-    window.currentIngredientsList.forEach(function(ing) {
-      datalistHtml += '<option value="' + ing.name + '">' + ing.unit + '</option>';
-    });
-    datalistHtml += '</datalist>';
+    window.currentIngredientsList = ingData.ingredients || [];
+    window.ingredientListLoadError = '';
 
     var modalHtml = `
       <div id="edit-product-modal" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
-        ${datalistHtml}
         <div style="background:white;border-radius:12px;width:100%;max-width:600px;max-height:90vh;overflow-y:auto;padding:20px;position:relative;">
           <button id="close-modal" style="position:absolute;top:15px;right:15px;background:none;border:none;font-size:24px;cursor:pointer;">&times;</button>
           <h2 style="margin-top:0;margin-bottom:20px;">Chỉnh sửa món ăn (Toàn hệ thống)</h2>
-          
+
           <form id="edit-product-form" onsubmit="event.preventDefault();">
             <div class="fld">
               <label>Tên món ăn</label>
@@ -306,18 +273,29 @@ ACT['admin-edit-product'] = function(d) {
             </div>
 
             <div class="fld" style="margin-top:15px;">
+              <label>Danh mục</label>
+              <input type="text" id="ep-category" list="edit-product-categories" class="in" style="width:100%;border:1px solid #ddd;padding:10px;border-radius:6px;" required>
+              <datalist id="edit-product-categories">${CATS.map(function(category){return '<option value="'+esc(category[0])+'">'+esc(category[1])+'</option>';}).join('')}</datalist>
+            </div>
+
+            <div class="fld" style="margin-top:15px;">
               <label>Giá bán (VNĐ)</label>
               <input type="number" id="ep-price" class="in" style="width:100%;border:1px solid #ddd;padding:10px;border-radius:6px;" step="1000" min="0" required>
             </div>
-            
+
             <div class="fld" style="margin-top:15px;">
               <label>Ảnh món ăn – Link Google Drive hoặc URL ảnh</label>
               <input type="url" id="ep-image-url" class="in" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;" placeholder="https://drive.google.com/file/d/... hoặc https://...">
               <div id="ep-image-preview" style="margin-top:10px;"></div>
             </div>
 
+            <div class="fld" style="margin-top:15px;">
+              <label>Mô tả món</label>
+              <textarea id="ep-description" class="in" rows="3" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;"></textarea>
+            </div>
+
             <hr style="margin:20px 0;border:none;border-top:1px solid #eee;">
-            
+
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
               <h3 style="margin:0;font-size:16px;">Định lượng nguyên liệu (1 phần)</h3>
               <button type="button" class="btn sm terra" onclick="adminAddRecipeRow()">+ Thêm NVL</button>
@@ -332,9 +310,9 @@ ACT['admin-edit-product'] = function(d) {
         </div>
       </div>
     `;
-    
+
     document.body.insertAdjacentHTML('beforeend', modalHtml);
-    
+
     document.getElementById('close-modal').onclick = function() {
       document.getElementById('edit-product-modal').remove();
     };
@@ -345,7 +323,9 @@ ACT['admin-edit-product'] = function(d) {
   .then(function(data) {
     if(data.error) throw new Error(data.error);
     document.getElementById('ep-name').value = data.name;
+    document.getElementById('ep-category').value = data.category || '';
     document.getElementById('ep-price').value = data.price;
+    document.getElementById('ep-description').value = data.description || '';
 
     var epUrlEl = document.getElementById('ep-image-url');
     if (epUrlEl) {
@@ -362,10 +342,10 @@ ACT['admin-edit-product'] = function(d) {
 
     var container = document.getElementById('ep-recipes-container');
     container.innerHTML = '';
-    
+
     if (data.recipes && data.recipes.length > 0) {
-      data.recipes.forEach(function(r) { 
-        adminAddRecipeRow(r.name, r.qty, r.unit); 
+      data.recipes.forEach(function(r) {
+        adminAddRecipeRow(r.name, r.qty, r.unit);
       });
     } else {
       adminAddRecipeRow();
@@ -386,7 +366,10 @@ function adminAddRecipeRow(name = '', qty = '', unit = '') {
   div.style.alignItems = 'center';
 
   div.innerHTML = `
-    <input list="edit-ingredients-list" class="in recipe-name" value="${name}" placeholder="Gõ hoặc chọn NVL..." style="flex:2;padding:8px;border:1px solid #ddd;border-radius:6px;" oninput="adminUpdateRecipeUnit(this)">
+    <div class="ingredient-picker" style="flex:2;min-width:0;position:relative;">
+      <input type="text" class="in recipe-name" value="${esc(name)}" placeholder="Gõ hoặc chọn NVL..." autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" style="width:100%;padding:8px;" onfocus="openIngredientMenu(this)" oninput="filterIngredientMenu(this)" onkeydown="ingredientMenuKeydown(event,this)">
+      <div class="ingredient-options" role="listbox" hidden></div>
+    </div>
     <input type="number" class="in recipe-qty" value="${qty}" step="0.001" min="0" placeholder="SL" style="flex:1;padding:8px;border:1px solid #ddd;border-radius:6px;">
     <input type="text" class="in recipe-unit" value="${unit}" placeholder="ĐV" style="flex:1;padding:8px;border:1px solid #ddd;border-radius:6px;" readonly>
     <button type="button" class="btn sm ghost" style="color:red;padding:8px;" onclick="this.parentElement.remove()">Xóa</button>
@@ -395,20 +378,7 @@ function adminAddRecipeRow(name = '', qty = '', unit = '') {
 }
 
 window.adminUpdateRecipeUnit = function(inputEl) {
-  var selectedName = inputEl.value;
-  var row = inputEl.parentElement;
-  var unitInput = row.querySelector('.recipe-unit');
-  
-  if (window.currentIngredientsList) {
-      var matched = window.currentIngredientsList.find(function(ing) {
-          return ing.name.toLowerCase() === selectedName.toLowerCase();
-      });
-      if (matched && matched.unit) {
-          unitInput.value = matched.unit;
-      } else {
-          unitInput.value = ''; 
-      }
-  }
+  updateIngredientUnit(inputEl);
 };
 
 function adminSaveProduct(code) {
@@ -417,12 +387,22 @@ function adminSaveProduct(code) {
   btn.disabled = true;
 
   var newName = document.getElementById('ep-name').value;
+  var newCategory = document.getElementById('ep-category').value.trim();
   var newPrice = parseInt(document.getElementById('ep-price').value, 10) || 0;
+  var newDescription = document.getElementById('ep-description').value;
+  if (!newName.trim() || !newCategory || newPrice < 0) {
+    toast('Vui lòng nhập tên, danh mục và giá món hợp lệ.');
+    btn.innerText = 'Lưu thay đổi';
+    btn.disabled = false;
+    return;
+  }
 
   var formData = new FormData();
-  formData.append('name', newName);
-  formData.append('price', newPrice); 
-  
+  formData.append('name', newName.trim());
+  formData.append('category', newCategory);
+  formData.append('price', newPrice);
+  formData.append('description', newDescription);
+
   formData.append('image_url', document.getElementById('ep-image-url').value || '');
 
   var csrf = document.querySelector('input[name="csrfmiddlewaretoken"]');
@@ -439,7 +419,7 @@ function adminSaveProduct(code) {
   })
   .then(data => {
     if (data.error) throw new Error(data.error);
-    
+
     var recipes = [];
     document.querySelectorAll('#ep-recipes-container .recipe-row').forEach(function(row) {
       var name = row.querySelector('.recipe-name').value.trim();
@@ -461,25 +441,15 @@ function adminSaveProduct(code) {
   })
   .then(data => {
     if (data.error) throw new Error(data.error);
-    return fetch('/api/products/', { credentials: 'same-origin' });
+    return fetch('/api/admin/products/', { credentials: 'same-origin' });
   })
   .then(r => r.json())
   .then(data => {
-    if (data.products) {
-      data.products.forEach(function(product) {
-        var dish = DM[product.code];
-        if (dish) {
-          dish.n = product.name;
-          dish.c = product.category;
-          dish.p = product.price;
-          dish.sub = product.description;
-          dish.image_url = product.image_url;
-        }
-      });
-    }
+    if (data.error) throw new Error(data.error);
+    setProductCatalog(data.products);
     toast('Đã lưu thay đổi và cập nhật dữ liệu!');
     document.getElementById('edit-product-modal').remove();
-    render(); 
+    render();
   })
   .catch(err => {
     console.error("Lỗi:", err);
@@ -490,38 +460,43 @@ function adminSaveProduct(code) {
 }
 /* ================= MODAL THÊM MÓN ĂN MỚI ================= */
 ACT['open-add-product'] = function() {
+  window.ingredientListLoadError = '';
   toast('Đang tải danh sách nguyên liệu...');
-  
+
   fetch('/api/admin/ingredients/', { credentials: 'same-origin' })
-    .then(r => r.json())
+    .then(function(response){
+      return response.json().then(function(data){
+        if(!response.ok||data.error)throw new Error(data.error||'Không tải được danh sách nguyên liệu.');
+        return data;
+      });
+    })
+    .catch(function(error){
+      toast('Không tải được danh sách nguyên liệu; bạn vẫn có thể thêm món.');
+      return {ingredients:[],loadError:error.message||'Không tải được danh sách.'};
+    })
     .then(data => {
-      if (data.error) throw new Error(data.error);
-      
       var allIngredients = data.ingredients || [];
-      window.currentIngredientsList = allIngredients; 
-      
+      window.currentIngredientsList = allIngredients;
+      window.ingredientListLoadError = data.loadError || '';
+
       var catOptions = CATS.map(function(c) {
-          return '<option value="'+c[0]+'">'+c[1]+'</option>';
+          return '<option value="'+esc(c[0])+'">'+esc(c[1])+'</option>';
       }).join('');
 
-      var datalistHtml = '<datalist id="available-ingredients">';
-      allIngredients.forEach(function(ing) {
-          datalistHtml += '<option value="' + ing.name + '">' + ing.name + ' (' + ing.unit + ')</option>';
-      });
-      datalistHtml += '</datalist>';
+      var datalistHtml = '<datalist id="available-product-categories">'+catOptions+'</datalist>';
 
       var modalHtml = `
         <div id="add-product-modal" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px; backdrop-filter: blur(2px);">
           ${datalistHtml}
           <div style="background:var(--paper);color:var(--ink);border-radius:16px;width:100%;max-width:800px;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.3); overflow:hidden;">
-            
+
             <div class="row" style="padding:20px 24px; border-bottom:1px solid var(--edge); flex:none; background:var(--paper-2);">
               <h3 class="h3" style="margin:0; flex:1;">Thêm món vào thực đơn</h3>
               <button id="close-add-modal" style="background:none;border:none;color:var(--ink);font-size:28px;cursor:pointer;line-height:1;">&times;</button>
             </div>
 
             <div style="padding:24px; overflow-y:auto; flex:1; display:grid; grid-template-columns: 1fr 1.5fr; gap:24px;">
-              
+
               <!-- CỘT TRÁI: ẢNH & GIÁ -->
               <div>
                 <div style="width:100%; aspect-ratio:1/1; border:2px dashed var(--edge); border-radius:12px; display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative; background:#f9f9f9;">
@@ -537,7 +512,7 @@ ACT['open-add-product'] = function() {
                 </div>
                 <div class="fld" style="margin-top:20px;">
                   <label>Giá bán (VNĐ)</label>
-                  <input type="number" id="ap-price" class="in" style="width:100%; padding:10px; font-size:18px; font-weight:bold;" placeholder="VD: 55000" step="1000">
+                  <input type="number" id="ap-price" class="in" style="width:100%; padding:10px; font-size:18px; font-weight:bold;" placeholder="Nhập giá món" step="1000">
                 </div>
               </div>
 
@@ -545,14 +520,12 @@ ACT['open-add-product'] = function() {
               <div style="display:flex; flex-direction:column; gap:16px;">
                 <div class="fld">
                   <label>Tên món ăn</label>
-                  <input type="text" id="ap-name" class="in" style="width:100%; padding:10px; font-size:18px; font-weight:bold;" placeholder="VD: Bánh Mì Thịt Nướng">
+                  <input type="text" id="ap-name" class="in" style="width:100%; padding:10px; font-size:18px; font-weight:bold;" placeholder="Nhập tên món">
                 </div>
-                
+
                 <div class="fld">
                   <label>Danh mục</label>
-                  <select id="ap-cat" class="in" style="width:100%; padding:10px;">
-                    ${catOptions}
-                  </select>
+                  <input type="text" id="ap-cat" list="available-product-categories" class="in" style="width:100%; padding:10px;" placeholder="Nhập danh mục món">
                 </div>
 
                 <div class="fld">
@@ -561,7 +534,7 @@ ACT['open-add-product'] = function() {
                 </div>
 
                 <hr style="border:none; border-top:1px solid var(--edge); margin:4px 0;">
-                
+
                 <div>
                   <div style="font-weight:bold; margin-bottom:12px;">Nguyên liệu (Định lượng 1 phần)</div>
                   <div id="ap-recipes" style="display:flex; flex-direction:column; gap:10px;"></div>
@@ -577,12 +550,12 @@ ACT['open-add-product'] = function() {
           </div>
         </div>
       `;
-      
+
       document.body.insertAdjacentHTML('beforeend', modalHtml);
       document.getElementById('close-add-modal').onclick = function() {
         document.getElementById('add-product-modal').remove();
       };
-      
+
       addNewRecipeRow();
     })
     .catch(err => {
@@ -619,7 +592,10 @@ window.addNewRecipeRow = function() {
   div.style.alignItems = 'center';
 
   div.innerHTML = `
-    <input list="available-ingredients" class="in recipe-name" placeholder="Gõ hoặc chọn NVL..." style="width:100%; padding:8px;" oninput="autoFillUnit(this)">
+    <div class="ingredient-picker" style="min-width:0;position:relative;">
+      <input type="text" class="in recipe-name" placeholder="Gõ hoặc chọn NVL..." autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" style="width:100%;padding:8px;" onfocus="openIngredientMenu(this)" oninput="filterIngredientMenu(this)" onkeydown="ingredientMenuKeydown(event,this)">
+      <div class="ingredient-options" role="listbox" hidden></div>
+    </div>
     <input type="number" class="in recipe-qty" step="0.001" min="0" placeholder="Số lượng" style="width:100%; padding:8px;">
     <input type="text" class="in recipe-unit" placeholder="Đơn vị" style="width:100%; padding:8px;">
     <button type="button" class="btn ghost" style="padding:8px; color:red;" onclick="this.parentElement.remove()">✕</button>
@@ -628,18 +604,91 @@ window.addNewRecipeRow = function() {
 };
 
 window.autoFillUnit = function(inputEl) {
-  var val = inputEl.value;
-  var unitInput = inputEl.parentElement.querySelector('.recipe-unit');
-  
-  if (window.currentIngredientsList) {
-      var matched = window.currentIngredientsList.find(function(ing) {
-          return ing.name.toLowerCase() === val.toLowerCase();
-      });
-      if (matched && matched.unit) {
-          unitInput.value = matched.unit;
-      }
+  updateIngredientUnit(inputEl);
+};
+
+function matchingIngredients(value) {
+  var query=String(value||'').trim().toLocaleLowerCase('vi');
+  var ingredients=Array.isArray(window.currentIngredientsList)?window.currentIngredientsList:[];
+  return query?ingredients.filter(function(item){return String(item.name||'').toLocaleLowerCase('vi').indexOf(query)>-1}):ingredients;
+}
+
+function updateIngredientUnit(inputEl) {
+  var row=inputEl.closest('.recipe-row');
+  var unitInput=row&&row.querySelector('.recipe-unit');
+  if(!unitInput)return;
+  var name=String(inputEl.value||'').trim().toLocaleLowerCase('vi');
+  var match=(Array.isArray(window.currentIngredientsList)?window.currentIngredientsList:[]).find(function(item){return String(item.name||'').trim().toLocaleLowerCase('vi')===name});
+  unitInput.value=match&&match.unit?match.unit:'';
+}
+
+window.openIngredientMenu=function(inputEl){
+  renderIngredientMenu(inputEl,inputEl.value);
+};
+
+window.filterIngredientMenu=function(inputEl){
+  updateIngredientUnit(inputEl);
+  renderIngredientMenu(inputEl,inputEl.value);
+};
+
+function renderIngredientMenu(inputEl,query){
+  var picker=inputEl.closest('.ingredient-picker');
+  var menu=picker&&picker.querySelector('.ingredient-options');
+  if(!menu)return;
+  var rows=matchingIngredients(query);
+  menu.innerHTML=rows.length?rows.map(function(item){
+    return '<button type="button" class="ingredient-option" role="option" data-ingredient-name="'+esc(item.name)+'" data-ingredient-unit="'+esc(item.unit||'')+'" onmousedown="event.preventDefault()" onclick="chooseIngredientOption(this)"><span>'+esc(item.name)+'</span><small>'+esc(item.unit||'')+'</small></button>';
+  }).join(''):'<div class="ingredient-empty">'+(Array.isArray(window.currentIngredientsList)&&window.currentIngredientsList.length?'Không tìm thấy nguyên liệu phù hợp.':(window.ingredientListLoadError?'Không tải được danh sách: '+esc(window.ingredientListLoadError):'Chưa có nguyên liệu trong kho để chọn.'))+'</div>';
+  menu.hidden=false;
+  menu.dataset.activeIndex='-1';
+  inputEl.setAttribute('aria-expanded','true');
+}
+
+window.chooseIngredientOption=function(option){
+  var picker=option.closest('.ingredient-picker');
+  var inputEl=picker&&picker.querySelector('.recipe-name');
+  if(!inputEl)return;
+  inputEl.value=option.dataset.ingredientName||'';
+  updateIngredientUnit(inputEl);
+  var menu=picker.querySelector('.ingredient-options');
+  if(menu)menu.hidden=true;
+  inputEl.setAttribute('aria-expanded','false');
+  inputEl.focus();
+};
+
+window.ingredientMenuKeydown=function(event,inputEl){
+  var picker=inputEl.closest('.ingredient-picker');
+  var menu=picker&&picker.querySelector('.ingredient-options');
+  if(!menu)return;
+  var options=Array.prototype.slice.call(menu.querySelectorAll('.ingredient-option'));
+  var index=Number(menu.dataset.activeIndex||-1);
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(menu.hidden){renderIngredientMenu(inputEl,inputEl.value);options=Array.prototype.slice.call(menu.querySelectorAll('.ingredient-option'));index=-1}
+    if(!options.length)return;
+    event.preventDefault();
+    index=event.key==='ArrowDown'?Math.min(index+1,options.length-1):(index<0?options.length-1:Math.max(index-1,0));
+    menu.dataset.activeIndex=String(index);
+    options.forEach(function(option,i){option.setAttribute('aria-selected',i===index?'true':'false')});
+    options[index].scrollIntoView({block:'nearest'});
+  }else if(event.key==='Enter'&&!menu.hidden&&index>=0&&options[index]){
+    event.preventDefault();chooseIngredientOption(options[index]);
+  }else if(event.key==='Escape'&&!menu.hidden){
+    event.preventDefault();menu.hidden=true;inputEl.setAttribute('aria-expanded','false');
   }
 };
+
+document.addEventListener('focusout',function(event){
+  var picker=event.target&&event.target.closest?event.target.closest('.ingredient-picker'):null;
+  if(!picker)return;
+  window.setTimeout(function(){
+    if(!picker.contains(document.activeElement)){
+      var menu=picker.querySelector('.ingredient-options');
+      var inputEl=picker.querySelector('.recipe-name');
+      if(menu)menu.hidden=true;
+      if(inputEl)inputEl.setAttribute('aria-expanded','false');
+    }
+  },120);
+});
 
 window.submitNewProduct = function() {
   var btn = document.getElementById('btn-save-product');
@@ -652,8 +701,8 @@ window.submitNewProduct = function() {
   var desc = document.getElementById('ap-desc').value;
   var imageUrl = document.getElementById('ap-image-url').value || '';
 
-  if (!name || !price) {
-    toast('Vui lòng nhập tên và giá món ăn.');
+  if (!name.trim() || !cat.trim() || price === '' || !Number.isFinite(Number(price)) || Number(price) < 0) {
+    toast('Vui lòng nhập tên, danh mục và giá món ăn.');
     btn.innerText = 'Lưu món ăn';
     btn.disabled = false;
     return;
@@ -670,8 +719,8 @@ window.submitNewProduct = function() {
   });
 
   var formData = new FormData();
-  formData.append('name', name);
-  formData.append('category', cat);
+  formData.append('name', name.trim());
+  formData.append('category', cat.trim());
   formData.append('price', price);
   formData.append('description', desc);
   formData.append('recipes', JSON.stringify(recipes));
@@ -685,12 +734,21 @@ window.submitNewProduct = function() {
     headers: headers,
     body: formData
   })
-  .then(r => r.json())
+  .then(function(response){
+    return response.json().then(function(data){
+      if(!response.ok||data.error)throw new Error(data.error||'Máy chủ không lưu được món ăn.');
+      return data;
+    });
+  })
   .then(data => {
-    if (data.error) throw new Error(data.error);
-    toast('Đã thêm món ăn mới!');
-    document.getElementById('add-product-modal').remove();
-    setTimeout(() => location.reload(), 800);
+    var modal=document.getElementById('add-product-modal');
+    if(modal)modal.remove();
+    S.aPc='all';
+    toast('Đã lưu món ăn.');
+    loadProducts().then(function(){render()}).catch(function(error){
+      console.error('Đã lưu món nhưng chưa tải lại catalog:',error);
+      toast('Món đã lưu. Hãy tải lại trang nếu chưa thấy trong danh sách.');
+    });
   })
   .catch(err => {
     toast('Lỗi: ' + err.message);
@@ -699,156 +757,41 @@ window.submitNewProduct = function() {
   });
 };
 
-/* ================= ĐỒNG BỘ DỮ LIỆU THẬT & TÍNH TOÁN ĐIỀU PHỐI ================= */
-
-// [FIX LỖI] Ghi đè các hàm dùng chung để tránh lỗi undefined ở trang Admin
-window.invLow = function(bid) { return []; }; // Tạm thời bỏ qua cảnh báo kho cho Admin
-window.slaState = function(o) { return null; }; // Tạm thời bỏ qua cảnh báo trễ hạn
-window.bOrd = function(bid) { return window.orders.filter(function(o) { return o.br === bid; }); };
+/* ================= ĐỒNG BỘ DỮ LIỆU TỪ API ================= */
+window.bOrd = function(bid) { return window.orders.filter(function(order) { return order.br === bid; }); };
 
 function getCsrfToken() {
-    let cookieValue = null;
+    var cookieValue = null;
     if (document.cookie && document.cookie !== '') {
-        const cookies = document.cookie.split(';');
-        for (let i = 0; i < cookies.length; i++) {
-            const cookie = cookies[i].trim();
-            if (cookie.substring(0, 10) === ('csrftoken=')) {
-                cookieValue = decodeURIComponent(cookie.substring(10));
-                break;
+        document.cookie.split(';').some(function(cookie) {
+            cookie = cookie.trim();
+            if (cookie.indexOf('csrftoken=') === 0) {
+                cookieValue = decodeURIComponent(cookie.slice(10));
+                return true;
             }
-        }
+            return false;
+        });
     }
     return cookieValue;
 }
-
-// 1. Hàm tính khoảng cách thực tế bằng tọa độ (Haversine)
-function calcDistance(lat1, lon1, lat2, lon2) {
-    if (!lat1 || !lon1 || !lat2 || !lon2) return 10.0;
-    var R = 6371; 
-    var dLat = (lat2 - lat1) * Math.PI / 180;
-    var dLon = (lon2 - lon1) * Math.PI / 180;
-    var a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
-    var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    return Math.round((R * c) * 10) / 10;
-}
-
-// 2. Ghi đè hàm kiểm tra món ăn
-window.isAv = function(bid, did) { 
-    return true; 
-};
-
-// 3. Ghi đè hàm tính điểm sử dụng tọa độ thực tế
-window.evalBranches = function(items, order, R) {
-    R = R || RULES;
-    var out = [];
-    var realBranches = BR.filter(function(b) { return b.id !== 'ALL'; });
-    if (!order) order = { lat: 21.0285, lng: 105.8542 };
-
-    realBranches.forEach(function(b) {
-        var dist = calcDistance(order.lat || 21.0285, order.lng || 105.8542, b.lat || 21.0285, b.lng || 105.8542);
-        var load = b.base || 0;
-        var cap = b.cap || 20;
-        var pct = cap > 0 ? (load / cap) : 0;
-        var prep = (b.prep || 15) + Math.round(load * 1.5);
-
-        var miss = items.filter(function(i) { return !isAv(b.id, i[0]); }).map(function(i) { return DM[i[0]] ? DM[i[0]].n : 'Món'; });
-
-        var gates = {
-            open: b.open && b.accepting,
-            area: dist <= (b.radius || 10),
-            items: !miss.length,
-            load: (pct * 100) <= R.maxLoad
-        };
-
-        var why = [];
-        if (!b.open) why.push('Đang đóng cửa');
-        else if (!b.accepting) why.push('Tạm ngưng nhận đơn');
-        if (!gates.area) why.push('Ngoài vùng giao (' + (b.radius || 10) + ' km)');
-        if (!gates.items) why.push('Hết ' + miss[0] + (miss.length > 1 ? ' +' + (miss.length - 1) : ''));
-        if (!gates.load) why.push('Quá tải ' + Math.round(pct * 100) + '%');
-
-        var sd = clamp(1 - dist / R.maxKm, 0, 1);
-        var sl = clamp(1 - pct, 0, 1);
-        var sp = clamp(1 - prep / R.maxPrep, 0, 1);
-        var W = (R.wd + R.wl + R.wp) || 1;
-        var score = Math.round(100 * (R.wd * sd + R.wl * sl + R.wp * sp) / W);
-
-        out.push({ b: b, dist: dist, load: load, pct: pct, prep: prep, miss: miss, gates: gates, reasons: why, ok: !why.length, sd: sd, sl: sl, sp: sp, score: score });
-    });
-
-    out.sort(function(x, y) { return (y.ok - x.ok) || (y.score - x.score) || (x.dist - y.dist); });
-    return out;
-};
-
-// 4. Ghi đè hàm vẽ bảng so sánh
-window.gateMatrix = function(res) {
-  if (!res || !res.length) return '<div class="empty">Không có dữ liệu chi nhánh.</div>';
-  var win = res.filter(function(r) { return r.ok; })[0];
-  var g = function(v) { return '<span class="g' + (v ? '' : ' n') + '">' + (v ? '✓' : '×') + '</span>'; };
-  
-  return '<div class="tw"><table class="gm"><thead><tr><th>Chi nhánh</th><th>Mở cửa</th><th>Trong vùng giao</th><th>Đủ món</th><th>Không quá tải</th><th>Điểm điều phối</th></tr></thead><tbody>' +
-  res.map(function(r) {
-    var scoreBreakdown = '';
-    if (r.ok) {
-        scoreBreakdown = '<div style="font-size:10px; color:#666; margin-top:4px; line-height:1.2">' +
-            'KC: ' + Math.round(r.sd*100) + ' · Tải: ' + Math.round(r.sl*100) + ' · CB: ' + Math.round(r.sp*100) + 
-            '</div>';
-    }
-    return '<tr class="' + (r.ok ? (r === win ? 'win' : '') : 'x') + '">' +
-        '<td><b class="nm">' + esc(r.b.n) + '</b><br>' +
-        '<span class="mono dim" style="font-size:11px">' + dec(r.dist) + ' km · tải ' + Math.round(r.pct * 100) + '% · ~' + r.prep + ' phút</span>' + 
-        (r.ok ? '' : '<span class="rsn">' + esc(r.reasons[0]) + '</span>') + '</td>' +
-        '<td>' + g(r.gates.open) + '</td><td>' + g(r.gates.area) + '</td><td>' + g(r.gates.items) + '</td><td>' + g(r.gates.load) + '</td>' +
-        '<td>' + (r.ok ? '<div class="sc"><div class="meter ' + (r === win ? 'terra' : '') + '"><i style="width:' + r.score + '%"></i></div><b>' + r.score + '</b>' + scoreBreakdown + '</div>' : '<span class="dim">—</span>') + '</td></tr>';
-  }).join('') + '</tbody></table></div>';
-};
-
-// 5. Ghi đè giao diện tab Điều phối
-var originalDispHtml = V['a-disp'].html;
-V['a-disp'].html = function() {
-    var pendingOrders = window.orders.filter(function(o) { return o.st === 0 || o.br === 'ALL'; });
-    var originalOrders = window.orders;
-    window.orders = pendingOrders;
-    
-    var wait = pendingOrders;
-    var sel = oBy(S.aDisp) || wait[0] || pendingOrders[0];
-    var res = sel ? evalBranches(sel.items, sel) : []; 
-    
-    var html = ph('Điều phối đơn · ' + wait.length + ' đơn chưa vào bếp', 'Hàng đợi <span class="it">điều phối</span>', '<button class="btn terra" data-act="sim">+ Mô phỏng đơn mới</button>') +
-    '<div class="split"><section class="plate tight"><div class="cap" style="padding:8px 10px">Đơn chờ xác nhận hoặc vừa xác nhận</div><div class="tw"><table class="tbl"><thead><tr><th>Đơn</th><th>Bếp hiện tại</th><th>Trạng thái</th></tr></thead><tbody>' +
-    (wait.length ? wait.map(function(o) { 
-        return '<tr data-act="adsel" data-no="' + o.no + '" class="' + (sel && sel.no === o.no ? 'sel' : '') + '"><td class="nm mono">' + o.no.slice(-4) + '<div class="sub">' + esc(o.cust) + '</div></td><td>' + esc(BM[o.br] ? BM[o.br].n : 'Chưa gán') + '</td><td>' + stPill(o.st) + '</td></tr>'; 
-    }).join('') : '<tr><td colspan="3"><div class="empty">Không có đơn chờ.</div></td></tr>') + '</tbody></table></div></section>' +
-    '<section class="plate">' + (sel ? '<div class="row"><b class="num" style="font-size:22px">' + sel.no + '</b>' + stPill(sel.st) + '</div><div class="dim" style="font-size:13.5px;margin:6px 0 14px">' + esc(itemsText(sel.items)) + ' · giao tới: ' + (sel.address || 'Địa chỉ khách hàng') + '</div>' + gateMatrix(res) +
-    '<div class="cap" style="margin:16px 0 8px">Chuyển bếp thủ công</div>' + (sel.st <= 1 ? '<div class="acts">' + res.filter(function(r) { return r.ok && r.b.id !== sel.br }).map(function(r) { return '<button class="btn sm ghost" data-act="reassign" data-no="' + sel.no + '" data-b="' + r.b.id + '">Chuyển sang ' + esc(r.b.n) + ' (' + r.score + ' điểm)</button>'; }).join('') + (res.filter(function(r) { return r.ok && r.b.id !== sel.br }).length ? '' : '<span class="dim">Không còn chi nhánh đủ điều kiện khác.</span>') + '</div>' : '<p class="dim" style="font-size:13.5px">Chỉ chuyển được khi bếp chưa bắt đầu chế biến.</p>') : '<div class="empty">Chưa có đơn.</div>') + '</section></div>';
-
-    window.orders = originalOrders;
-    return html;
-};
-
 // 6. Kết nối API Database
 function loadBranches() {
     return fetch('/api/admin/branches/', { credentials: 'same-origin' })
-        .then(r => r.json())
+        .then(function(response){return response.json().then(function(data){if(!response.ok)throw new Error(data.error||'Không tải được danh sách chi nhánh.');return data})})
         .then(data => {
-            if (data.branches && data.branches.length > 0) {
-                window.BR = data.branches.map(function(b, index) {
-                    return {
-                        id: b.id, n: b.name, addr: b.address, open: b.is_active, accepting: b.is_accepting_orders,
-                        cap: b.max_capacity, base: b.active_orders, radius: 10, mgr: "Quản lý", tel: b.phone,
-                        staff: b.staff_count, x: 130 + (index * 70), y: 120 + (index % 2 === 0 ? 0 : 80), prep: 15,
-                        lat: b.lat, lng: b.lng
-                    };
-                });
-                window.BM = {};
-                window.BR.forEach(function(b) { 
-                    window.BM[b.id] = b; 
-                });
-                
-                if (!window.BM[window.S.aSel]) window.S.aSel = window.BR[0].id;
-                if (!window.BM[window.S.br]) window.S.br = window.BR[0].id;
-            }
+            window.BR = (data.branches || []).filter(function(branch){return String(branch.id)!=='ALL'}).map(function(branch) {
+                return {
+                    id: String(branch.id), n: branch.name, addr: branch.address,
+                    open: branch.is_active, accepting: branch.is_accepting_orders,
+                    cap: branch.max_capacity, active_orders: branch.active_orders,
+                    tel: branch.phone, staff: branch.staff_count,
+                    lat: branch.lat, lng: branch.lng
+                };
+            });
+            window.BM = Object.create(null);
+            window.BR.forEach(function(branch){window.BM[branch.id]=branch});
+            if (!window.BM[window.S.aSel]) window.S.aSel = window.BR[0] ? window.BR[0].id : null;
+            if (!window.BM[window.S.br]) window.S.br = window.BR[0] ? window.BR[0].id : null;
         });
 }
 
@@ -865,17 +808,30 @@ function loadUsers() {
 }
 
 function loadProducts() {
-    return fetch('/api/products/', { credentials: 'same-origin' })
-        .then(r => r.json())
+    return fetch('/api/admin/products/', { credentials: 'same-origin' })
+        .then(function(response){
+            return response.text().then(function(body){
+                var data;
+                try { data = JSON.parse(body); }
+                catch (error) {
+                    throw new Error(response.ok
+                        ? 'API danh sách món không trả về JSON (có thể phiên đăng nhập đã hết hạn).'
+                        : 'API danh sách món báo lỗi HTTP ' + response.status + '.');
+                }
+                if (!response.ok) throw new Error(data.error || ('API danh sách món báo lỗi HTTP ' + response.status + '.'));
+                if (!data || !Array.isArray(data.products)) throw new Error('API danh sách món thiếu trường products.');
+                return data;
+            });
+        })
         .then(data => {
-            if (data.products) {
-                window.D = []; 
-                data.products.forEach(function(p) {
-                    var dish = { id: p.code, n: p.name, p: p.price, c: p.category, image_url: p.image_url };
-                    window.D.push(dish);
-                    window.DM[p.code] = dish; 
-                });
-            }
+            window.adminProductsApiCount = data.products.length;
+            window.adminProductsCatalogCount = setProductCatalog(data.products).length;
+            window.adminProductsError = null;
+            return data.products || [];
+        })
+        .catch(function(error){
+            window.adminProductsError = error.message || 'Không tải được danh sách món.';
+            throw error;
         });
 }
 
@@ -943,7 +899,7 @@ Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview(), l
     })
     .catch(err => {
         console.error("Lỗi khởi tạo dữ liệu Admin:", err);
-        initApp(); 
+        initApp();
     });
 
 // 8. Ghi đè các nút thao tác
@@ -953,7 +909,7 @@ ACT.bopen = function(d) {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({ branch_id: b.id, is_active: newStatus })
     }).then(r => r.json()).then(data => {
-        if(data.success) { b.open = newStatus; toast(b.n + (b.open ? ': đã mở cửa' : ': đã đóng cửa')); render(); } 
+        if(data.success) { b.open = newStatus; toast(b.n + (b.open ? ': đã mở cửa' : ': đã đóng cửa')); render(); }
         else { toast('Lỗi: ' + data.error); }
     });
 };
@@ -964,7 +920,7 @@ ACT.accept = function(d) {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({ branch_id: b.id, is_accepting_orders: newStatus })
     }).then(r => r.json()).then(data => {
-        if(data.success) { b.accepting = newStatus; toast(b.n + (b.accepting ? ': đang nhận đơn' : ': tạm ngưng nhận đơn')); render(); } 
+        if(data.success) { b.accepting = newStatus; toast(b.n + (b.accepting ? ': đang nhận đơn' : ': tạm ngưng nhận đơn')); render(); }
         else { toast('Lỗi: ' + data.error); }
     });
 };
@@ -975,26 +931,9 @@ ACT.utog = function(d) {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({ user_id: u.id, is_active: newStatus })
     }).then(r => r.json()).then(data => {
-        if(data.success) { u.st = newStatus ? 'Hoạt động' : 'Tạm khóa'; toast(u.n + ': ' + u.st); render(); } 
+        if(data.success) { u.st = newStatus ? 'Hoạt động' : 'Tạm khóa'; toast(u.n + ': ' + u.st); render(); }
         else { toast('Lỗi: ' + data.error); }
     });
-};
-
-ACT.reassign = function(d) {
-    var o = oBy(d.no), from = BM[o.br], to = BM[d.b];
-    fetch('/api/admin/reassign/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-        body: JSON.stringify({ order_code: o.no, branch_id: to.id })
-    }).then(r => r.json()).then(data => {
-        if (data.success) {
-            o.br = to.id;
-            o.dist = calcDistance(o.lat, o.lng, to.lat, to.lng);
-            o.manual = true; S.manual++;
-            o.audit.push({ t: "Vừa xong", who: 'Quản trị', ev: 'Chuyển bếp sang ' + to.n });
-            toast('Đã chuyển đơn ' + o.no.slice(-4) + ' sang ' + to.n);
-            syncAdminOrders();
-        } else { toast('Lỗi: ' + data.error); }
-    }).catch(err => toast('Lỗi kết nối API chuyển bếp.'));
 };
 
 // 9. Tự động cập nhật

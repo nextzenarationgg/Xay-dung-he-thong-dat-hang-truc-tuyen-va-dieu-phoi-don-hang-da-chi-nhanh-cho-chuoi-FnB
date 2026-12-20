@@ -7,7 +7,7 @@ let cart = {}; // { product_code: { item, qty } }
 // - URL tuyệt đối (http/https, VD Drive) → dùng nguyên
 // - Đường dẫn tương đối (/media/...)     → ghép origin + cache-bust
 function resolveProductImage(url) {
-  if (!url) return 'https://placehold.co/300x300?text=Anh+Mon';
+  if (!url) return null;
   if (/^https?:\/\//i.test(url)) return url;
   return window.location.origin + url + '?t=' + Date.now();
 }
@@ -33,7 +33,7 @@ function renderProducts() {
 
     return `
     <div class="qr-card">
-      <img src="${imgSrc}" alt="${p.name}" loading="lazy" onerror="this.src='https://placehold.co/300x300?text=Anh+Mon'">
+      ${imgSrc ? '<img src="' + imgSrc + '" alt="' + p.name + '" loading="lazy" onerror="this.remove()">' : ''}
       <div class="qr-card-info">
         <div class="qr-card-title">${p.name}</div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
