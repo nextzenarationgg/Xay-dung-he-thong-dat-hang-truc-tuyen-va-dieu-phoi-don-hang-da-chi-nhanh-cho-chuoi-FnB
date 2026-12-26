@@ -10,8 +10,19 @@ var branchSelectedTablePaymentMethod=null;
 var branchPrintedTableInvoiceSignatures={};
 var branchPurchaseHistory=[]; // Biến lưu lịch sử nhập hàng
 var branchProductsAvailability = []; // Biến lưu trạng thái món ăn thật từ DB
+var branchPayrolls=[];
+var branchPayrollStats={};
+var branchPayrollModalCache={};
+var branchPayrollFormSeq=0;
+var branchFinanceReport=null;
+var branchFinanceError='';
+var branchFinanceLoading=false;
+var branchFinanceRequestSeq=0;
+var branchFinanceLastPollAt=0;
+var BRANCH_FINANCE_RANGES=[['today','Hôm nay'],['7d','7 ngày'],['30d','30 ngày'],['month','Tháng này']];
 
 S.dineTab = S.dineTab || 'all'; 
+S.finRange = S.finRange || '7d';
 S.invPending = {}; // { id: { qty, action, price } }
 
 function branchRequest(url,method,data){
@@ -34,6 +45,31 @@ function branchRequest(url,method,data){
       return payload;
     });
   });
+}
+
+function branchRole(){
+  return app.getAttribute('data-user-role')||'';
+}
+function isBranchAdminRole(){return branchRole()==='branch_admin'}
+function isDeliveryRole(){return branchRole()==='delivery'}
+function canManageBranchOps(){
+  var role=branchRole();
+  return role==='branch_admin'||role==='branch_staff';
+}
+function branchRoleLabel(role){
+  return {branch_admin:'Quản trị chi nhánh',branch_staff:'Nhân viên chi nhánh',delivery:'Nhân viên giao hàng'}[role]||role||'';
+}
+function branchRoleBadgeHtml(role){
+  // Tách sau 2 từ đầu để nhãn vai trò hiển thị trên 2 dòng, cột Vai trò gọn và bảng không tràn ngang.
+  return esc(branchRoleLabel(role)).replace(/^(\S+ \S+) (.+)$/, '$1<br>$2');
+}
+function branchAccessDenied(title,message){
+  return ph('KHÔNG CÓ QUYỀN TRUY CẬP',title,'')+
+    '<div class="plate access-denied">'+
+      '<div class="lock-icon">'+ic('lock')+'</div>'+
+      '<h3>Không có quyền truy cập</h3>'+
+      '<p>'+message+'</p>'+
+    '</div>';
 }
 
 function loadBranchOrders(){
@@ -155,6 +191,7 @@ function branchOrderMatches(order){
 }
 
 function branchOrderPage(){
+  if(!canManageBranchOps())return branchAccessDenied('Hộp đơn hàng','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép xử lý hộp đơn hàng. Nhân viên giao hàng vui lòng mở mục Giao hàng.');
   if(branchOrdersError)return ph('Hộp đơn chi nhánh','Đơn hàng <span class="it">chưa tải được</span>')+
     '<div class="empty">'+esc(branchOrdersError)+'<br><br><button class="btn terra" data-act="brefresh">Thử tải lại</button></div>';
     
@@ -182,11 +219,41 @@ function branchOrderPage(){
   
   var detail='<div class="empty">Chọn một đơn để xem chi tiết.</div>';
   if(selected){
-    var canClaim = selected.status === 'pending' 
+    var branchPaused=branchData&&branchData.is_accepting_orders===false;
+    var branchLoad=branchData?(Number(branchData.active_orders)||0):0;
+    if(branchData&&selected.branch_id===branchData.id&&branchLoad>0)branchLoad-=1;
+    var branchCapacity=branchData?(Number(branchData.max_capacity)||0):0;
+    var branchOverloaded=branchData&&(branchCapacity<=0||branchLoad>=branchCapacity);
+    var claimAllowed = selected.status === 'pending'
       && (!selected.branch_name || (branchData && selected.branch_name === branchData.name));
+    var canClaim = claimAllowed && !branchPaused && !branchOverloaded;
+    var claimBlockedReason='';
+    if(claimAllowed&&branchPaused){
+      claimBlockedReason='<div class="dim" style="font-size:13px;margin-top:8px;padding:6px 8px;background:#fff3cd;color:#856404;border-radius:4px">Chi nhánh đang tạm ngưng nhận đơn — hãy bật lại trạng thái nhận đơn trước khi xác nhận đơn này.</div>';
+    }else if(claimAllowed&&branchOverloaded){
+      claimBlockedReason='<div class="dim" style="font-size:13px;margin-top:8px;padding:6px 8px;background:#fdecea;color:#a94442;border-radius:4px">Chi nhánh đã đủ tải ('+branchLoad+'/'+branchCapacity+' đơn) — chưa thể nhận thêm đơn.</div>';
+    }
     var nextStatus=selected.status==='confirmed'?'preparing':
-      (selected.status==='preparing'?'ready':
-        (selected.status==='delivering'?'completed':null));
+      (selected.status==='preparing'?'ready':null);
+    var deliveryLocked='';
+    if(selected.status==='delivering'){
+      deliveryLocked='<div class="ship-state is-active"><span class="ship-state-dot" aria-hidden="true"></span><div>'+
+        '<b>Shipper đang giao đơn</b>'+
+        '<div class="sub">'+(selected.shipper_name?'<b>'+esc(selected.shipper_name)+'</b>':'Shipper đã nhận đơn')+(selected.shipper_phone?' · <span class="mono">'+esc(selected.shipper_phone)+'</span>':'')+'</div>'+
+        '<div class="sub">Shipper đã tự nhận đơn này. Chỉ shipper xác nhận hoàn tất trong mục Giao hàng.</div>'+
+      '</div></div>';
+    }else if(selected.status==='ready'){
+      deliveryLocked='<div class="ship-state"><span class="ship-state-dot" aria-hidden="true"></span><div>'+
+        '<b>Shipper đang nhận đơn</b>'+
+        '<div class="sub">Đơn đang chờ shipper thuộc chi nhánh tự nhận trong mục Giao hàng. Nhân viên/quản trị chi nhánh không phân công shipper.</div>'+
+      '</div></div>';
+    }
+    var actionHtml='';
+    if(canClaim){
+      actionHtml='<button class="btn terra blk" data-act="bclaim" data-no="'+esc(selected.code)+'">Xác nhận đơn hàng</button>';
+    }else if(nextStatus){
+      actionHtml='<button class="btn terra blk" data-act="bstatus" data-no="'+esc(selected.code)+'" data-status="'+nextStatus+'">'+(nextStatus==='preparing'?'In hóa đơn':'Đánh dấu sẵn sàng giao')+'</button>';
+    }
     detail='<aside class="plate" style="position:sticky;top:96px"><div class="row"><b class="num" style="font-size:22px">'+esc(selected.code)+'</b><span class="pill '+branchStatusClass(selected.status)+'">'+esc(selected.status_label)+'</span></div>'+
       '<div class="mono dim" style="font-size:12px;margin:6px 0 14px">Đặt lúc '+esc(new Date(selected.created_at).toLocaleString('vi-VN'))+' · '+esc(selected.payment_method_label)+'</div>'+
       '<div class="cap">Khách hàng</div><div style="margin:4px 0 12px"><b>'+esc(selected.recipient_name)+'</b> · <span class="mono">'+esc(selected.recipient_phone)+'</span><div class="dim" style="font-size:13px">'+esc(selected.delivery_address)+'</div>'+
@@ -198,9 +265,7 @@ function branchOrderPage(){
         :'<div class="dim" style="font-size:13px;margin-top:6px">Đơn đang ở hộp chung, chi nhánh nhận trước sẽ xử lý.</div>')+'</div>'+
       '<div class="cap">Món trong đơn</div>'+selected.items.map(function(item){return '<div class="il"><span>'+esc(item.name)+' <b class="mono">× '+item.quantity+'</b>'+(item.note?'<div class="sub">Ghi chú: '+esc(item.note)+'</div>':'')+'</span><span class="mono">'+money(item.line_total)+'</span></div>'}).join('')+
       '<div class="tot"><span class="dim">Tạm tính</span><span class="mono">'+money(selected.subtotal)+'</span></div><div class="tot"><span class="dim">Phí giao</span><span class="mono">'+money(selected.delivery_fee)+'</span></div><div class="tot big"><span class="cap">Tổng</span><span class="num" style="font-size:24px">'+money(selected.total)+'</span></div>'+
-      (canClaim?'<button class="btn terra blk" data-act="bclaim" data-no="'+esc(selected.code)+'">Xác nhận đơn hàng</button>':
-        (selected.status==='ready'?'<button class="btn ghost blk" data-act="go" data-k="b-ship">Chọn shipper</button>':
-          (nextStatus?'<button class="btn terra blk" data-act="bstatus" data-no="'+esc(selected.code)+'" data-status="'+nextStatus+'">'+(nextStatus==='preparing'?'In hóa đơn':(nextStatus==='ready'?'Đánh dấu sẵn sàng giao':(selected.payment_method==='cod'?'Xác nhận đã giao và thu COD':'Xác nhận giao hoàn tất')))+'</button>':'')))+'</aside>';
+      deliveryLocked+claimBlockedReason+actionHtml+'</aside>';
   }
 
   var filterHtml = `
@@ -256,16 +321,21 @@ function branchOrderPage(){
     '<div class="split"><section class="plate tight"><div class="tw"><table class="tbl"><thead><tr><th>Mã đơn</th><th>Thời gian</th><th>Khách</th><th>Món</th><th class="tr">Tổng</th><th>Trạng thái</th></tr></thead><tbody>'+list+'</tbody></table></div></section>'+detail+'</div>';
 }
 
+function branchReloadAfterAction(){
+  if(isDeliveryRole())return loadBranchOrders();
+  return Promise.all([loadBranchOrders(), loadBranchIngredients(), loadBranchHistory(), loadBranchTables(), loadDineInOrders(), loadPurchaseHistory(), loadBranchProductsAvailability(), loadBranchFinanceReport({renderAfter:false})]);
+}
+
 function branchAction(url,data,successMessage){
   branchActionPending=true;
   branchActionVersion++;
   branchRequest(url,'POST',data).then(function(){
     toast(successMessage);
-    return Promise.all([loadBranchOrders(), loadBranchIngredients(), loadBranchHistory(), loadDineInOrders(), loadPurchaseHistory(), loadBranchProductsAvailability()]);
+    return branchReloadAfterAction();
   }).then(function(){branchActionPending=false;render()}).catch(function(error){
     branchActionPending=false;
     toast(error.message||'Không thể cập nhật đơn hàng.');
-    Promise.all([loadBranchOrders(), loadBranchIngredients()]).then(function(){render()});
+    branchReloadAfterAction().then(function(){render()});
   });
 }
 
@@ -273,18 +343,46 @@ function pollBranchOrders(){
   if(!branchUIReady||document.hidden||branchPollInProgress||branchActionPending||branchAcceptPending)return;
   branchPollInProgress=true;
   var actionVersion=branchActionVersion;
-  
+  if(isDeliveryRole()){
+    var previousOrders=JSON.stringify([branchData,branchOrders,branchShippers,branchOrdersError]);
+    branchRequest('/api/branch/orders/','GET').then(function(payload){
+      if(actionVersion!==branchActionVersion)return;
+      branchData=payload.branch;
+      branchOrders=payload.orders;
+      branchShippers=payload.shippers;
+      branchOrdersError='';
+      branchPollErrorNotified=false;
+      if(previousOrders!==JSON.stringify([branchData,branchOrders,branchShippers,branchOrdersError])&&['b-ship','b-dash'].indexOf(S.key)>-1){
+        render();
+      }
+    }).catch(function(error){
+      if(!branchPollErrorNotified){
+        toast('Không thể tự cập nhật dữ liệu: '+(error.message||'Lỗi kết nối.'));
+        branchPollErrorNotified=true;
+        console.error('Lỗi tự cập nhật chi nhánh.',error);
+      }
+    }).then(function(){branchPollInProgress=false});
+    return;
+  }
   var previousOrders=JSON.stringify([branchData,branchOrders,branchShippers,branchOrdersError]);
   var previousIngredients=JSON.stringify(branchIngredients);
   var previousDineIn=JSON.stringify(branchDineInOrders);
   var previousAvailability=JSON.stringify(branchProductsAvailability);
-  
-  Promise.all([
+  var previousFinance=branchFinanceComparable(branchFinanceReport);
+  var financeRangeRequested=branchFinanceRange();
+  var pollFinance=S.key==='b-dash'&&!branchFinanceLoading&&(Date.now()-branchFinanceLastPollAt>=15000);
+  if(pollFinance)branchFinanceLastPollAt=Date.now();
+  var pollRequests=[
     branchRequest('/api/branch/orders/','GET'),
     branchRequest('/api/branch/ingredients/','GET'),
     branchRequest('/api/branch/dine-in-orders/','GET'),
     fetchBranchProductsAvailability()
-  ]).then(function(results){
+  ];
+  if(pollFinance){
+    pollRequests.push(branchRequest('/api/branch/finance-report/?range='+encodeURIComponent(financeRangeRequested),'GET').catch(function(){return null;}));
+  }
+  
+  Promise.all(pollRequests).then(function(results){
     if(actionVersion!==branchActionVersion)return;
     
     var payloadOrders = results[0];
@@ -326,6 +424,14 @@ function pollBranchOrders(){
     if(previousAvailability!==currentAvailability && ['b-menu'].indexOf(S.key)>-1){
         needRender = true;
     }
+    if(pollFinance && results[4] && !branchFinanceLoading && financeRangeRequested===branchFinanceRange()){
+        var incomingFinance=branchFinanceComparable(results[4]);
+        if(incomingFinance!==previousFinance){
+            branchFinanceReport=results[4];
+            branchFinanceError='';
+            if(S.key==='b-dash') needRender=true;
+        }
+    }
     
     if(needRender) render();
   }).catch(function(error){
@@ -344,18 +450,21 @@ document.addEventListener('visibilitychange',function(){
 });
 
 function sideBranch(){
-  var accepting=branchData&&typeof branchData.is_accepting_orders==='boolean'?branchData.is_accepting_orders:null,
+  var isDelivery=app.getAttribute('data-user-role')==='delivery',
+      accepting=branchData&&typeof branchData.is_accepting_orders==='boolean'?branchData.is_accepting_orders:null,
       canToggle=app.getAttribute('data-branch-can-toggle')==='true',
       nw=branchOrders.filter(function(order){return order.status==='pending'||order.status==='confirmed'}).length,
       rd=branchOrders.filter(function(order){return order.status==='ready'}).length,
+      dl=branchOrders.filter(function(order){return order.status==='delivering'}).length,
       nd=branchDineInOrders.filter(function(o){return o.status==='pending'}).length;
   var branchLabel=app.getAttribute('data-branch-name');
   var stateLabel=accepting===null?'Chưa tải được trạng thái':accepting?'Đang nhận đơn':'Tạm ngưng nhận đơn';
   var toggle=accepting===null
     ?'<button class="sw" disabled aria-label="Trạng thái nhận đơn chưa tải được"></button>'
     :(canToggle?'<button class="sw'+(accepting?' on':'')+'" data-act="accept" aria-label="Nhận đơn" aria-pressed="'+accepting+'"'+(branchAcceptPending?' disabled':'')+'></button>':'');
+  var activeSideKey=['b-hr','b-members','b-payroll'].indexOf(S.key)>-1?'b-hr':S.key;
   return '<aside class="side"><div class="sh"><div class="cap">Bảng điều khiển chi nhánh</div>'+(branchLabel?'<div class="branch-name">MIÊU QUÁN '+esc(branchLabel.toLocaleUpperCase('vi-VN'))+'</div>':'<select id="brsel" data-in="brsel" aria-label="Chọn chi nhánh">'+branchOpt(S.br)+'</select>')+'</div>'+
-  sideNav([
+  sideNav(isDelivery?[ ['b-ship','Giao hàng','truck',(dl+rd)||''] ]:[
     ['b-dash','Tổng quan','grid'],
     ['b-orders','Đơn giao hàng','box',nw||''],
     ['b-dine-in','Đơn tại bàn','list',nd||''],
@@ -364,11 +473,14 @@ function sideBranch(){
     ['b-menu','Thực đơn','dish'],
     ['b-inv','Kho hàng','truck'],
     ['b-purchase-history','Lịch sử nhập hàng','box'],
+    (app.getAttribute('data-user-role')==='branch_admin'?['b-hr','Nhân sự & lương','user','']:null),
     ['b-ship','Giao hàng','truck',rd||'']
-  ],S.key)+'<div class="tog">'+toggle+(canToggle?'<span>'+stateLabel+'</span>':accepting===null?'<span>'+stateLabel+'</span>':'<span class="branch-status '+(accepting?'is-accepting':'is-paused')+'"><i class="branch-status-dot" aria-hidden="true"></i>'+stateLabel+'</span>')+'</div></aside>';
+  ].filter(Boolean),activeSideKey)+'<div class="tog">'+(isDelivery?'<span class="branch-status is-accepting"><i class="branch-status-dot" aria-hidden="true"></i>Shipper · tự nhận đơn</span>':(toggle+(canToggle?'<span>'+stateLabel+'</span>':accepting===null?'<span>'+stateLabel+'</span>':'<span class="branch-status '+(accepting?'is-accepting':'is-paused')+'"><i class="branch-status-dot" aria-hidden="true"></i>'+stateLabel+'</span>')))+'</div>'+
+    '<a class="side-logout" href="/logout/">Đăng xuất / Đổi tài khoản</a></aside>';
 }
 
 ACT.accept=function(){
+  if(!isBranchAdminRole()){toast('Chỉ quản trị chi nhánh mới được bật/tắt nhận đơn.');return}
   if(app.getAttribute('data-branch-can-toggle')!=='true'||branchAcceptPending||!branchData||typeof branchData.is_accepting_orders!=='boolean')return;
   var nextStatus=!branchData.is_accepting_orders;
   branchAcceptPending=true;
@@ -386,8 +498,423 @@ ACT.accept=function(){
   });
 };
 
+/* ================= BRANCH FINANCE REPORT ================= */
+function branchFinanceRange(){
+  var current=S.finRange;
+  for(var i=0;i<BRANCH_FINANCE_RANGES.length;i++){
+    if(BRANCH_FINANCE_RANGES[i][0]===current)return current;
+  }
+  return '7d';
+}
+function branchFinanceComparable(report){
+  if(!report)return '';
+  try{
+    var copy={};
+    for(var key in report){
+      if(Object.prototype.hasOwnProperty.call(report,key)&&key!=='updated_at')copy[key]=report[key];
+    }
+    return JSON.stringify(copy);
+  }catch(error){return '';}
+}
+function loadBranchFinanceReport(options){
+  options=options||{};
+  if(!canManageBranchOps()){branchFinanceLoading=false;return Promise.resolve(null);}
+  var range=branchFinanceRange();
+  var seq=++branchFinanceRequestSeq;
+  branchFinanceLoading=true;
+  if(options.renderNow)render();
+  return branchRequest('/api/branch/finance-report/?range='+encodeURIComponent(range),'GET').then(function(payload){
+    if(seq!==branchFinanceRequestSeq)return null;
+    if(range!==branchFinanceRange())return null;
+    branchFinanceReport=payload||null;
+    branchFinanceError='';
+    return payload;
+  }).catch(function(error){
+    if(seq!==branchFinanceRequestSeq)return null;
+    branchFinanceError=(error&&error.message)||'Không thể tải báo cáo thu chi.';
+    return null;
+  }).then(function(payload){
+    if(seq!==branchFinanceRequestSeq)return payload;
+    branchFinanceLoading=false;
+    if(options.toastOnError&&branchFinanceError)toast(branchFinanceError);
+    if(options.renderAfter!==false)render();
+    return payload;
+  });
+}
+ACT.finrange=function(d){
+  if(!canManageBranchOps())return;
+  var range=(d&&d.r)||'';
+  var valid=false;
+  for(var i=0;i<BRANCH_FINANCE_RANGES.length;i++){
+    if(BRANCH_FINANCE_RANGES[i][0]===range)valid=true;
+  }
+  if(!valid||range===branchFinanceRange())return;
+  S.finRange=range;
+  branchFinanceRequestSeq++;
+  branchFinanceReport=null;
+  branchFinanceError='';
+  branchFinanceLoading=true;
+  render();
+  loadBranchFinanceReport({renderAfter:true});
+};
+ACT.finrefresh=function(){
+  if(branchFinanceLoading)return;
+  loadBranchFinanceReport({renderNow:true,renderAfter:true,toastOnError:true});
+};
+
+function finNumber(value){
+  var number=Number(value);
+  return isFinite(number)?number:0;
+}
+function finTrim(value){
+  return String(value).replace(/,0+$/,'');
+}
+function finCompactMoney(value){
+  var number=finNumber(value),abs=Math.abs(number),sign=number<0?'−':'';
+  if(abs>=1000000000)return sign+finTrim(dec(abs/1000000000,2))+' tỷ';
+  if(abs>=1000000)return sign+finTrim(dec(abs/1000000,1))+' tr';
+  if(abs>=1000)return sign+Math.round(abs/1000)+' k';
+  return sign+money(abs);
+}
+function finAxisMoney(value){
+  var number=finNumber(value),abs=Math.abs(number),sign=number<0?'−':'';
+  if(abs===0)return '0';
+  if(abs>=1000000000)return sign+finTrim(dec(abs/1000000000,1))+' tỷ';
+  if(abs>=1000000)return sign+finTrim(dec(abs/1000000,1))+' tr';
+  if(abs>=1000)return sign+Math.round(abs/1000)+' k';
+  return sign+money(abs);
+}
+function finNiceMax(value){
+  if(!(value>0))return 1;
+  var exp=Math.pow(10,Math.floor(Math.log(value)/Math.LN10));
+  var frac=value/exp;
+  var nice=frac<=1?1:(frac<=2?2:(frac<=2.5?2.5:(frac<=5?5:10)));
+  return nice*exp;
+}
+function finToneVar(tone){
+  var map={terra:'var(--terra)',ink:'var(--ink)',ok:'var(--ok)',gold:'var(--gold)',warn:'var(--warn)',bad:'var(--bad)'};
+  return map[tone]||'var(--ink-3)';
+}
+function finSummaryValue(report,key){
+  return report&&report.summary?finNumber(report.summary[key]):0;
+}
+function finEmptyChartHtml(title,message){
+  return '<div class="fin-empty-chart">'+
+    '<svg class="fin-empty-art" viewBox="0 0 120 72" aria-hidden="true" focusable="false">'+
+      '<line x1="8" y1="62" x2="112" y2="62" stroke="var(--edge)" stroke-width="1.5" stroke-dasharray="3 3"/>'+
+      '<rect x="18" y="38" width="13" height="24" fill="var(--paper-3)" stroke="var(--edge-soft)"/>'+
+      '<rect x="39" y="28" width="13" height="34" fill="var(--paper-3)" stroke="var(--edge-soft)"/>'+
+      '<rect x="60" y="44" width="13" height="18" fill="var(--paper-3)" stroke="var(--edge-soft)"/>'+
+      '<rect x="81" y="20" width="13" height="42" fill="var(--paper-3)" stroke="var(--edge-soft)"/>'+
+      '<polyline points="18,34 39,22 60,36 81,14 103,24" fill="none" stroke="var(--terra)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>'+
+    '</svg>'+
+    '<strong>'+esc(title)+'</strong><span>'+esc(message)+'</span>'+
+  '</div>';
+}
+function finTrendChart(report){
+  var series=(report&&report.series)||[];
+  var canPayroll=!!(report&&report.can_view_payroll);
+  if(!series.length)return finEmptyChartHtml('Chưa có dữ liệu biểu đồ','Chọn kỳ báo cáo khác hoặc thử làm mới.');
+  var maxVal=0;
+  series.forEach(function(row){
+    maxVal=Math.max(maxVal,finNumber(row.revenue),finNumber(row.total_cost));
+  });
+  if(maxVal<=0)return finEmptyChartHtml('Chưa phát sinh thu chi','Các đơn đã thu và phiếu nhập hàng trong kỳ sẽ xuất hiện tại đây.');
+  var W=760,H=300,L=58,R=18,T=22,B=40,plotW=W-L-R,plotH=H-T-B,intervals=5;
+  var max=finNiceMax(maxVal),n=series.length,slotW=plotW/n;
+  var centerX=function(i){return L+slotW*(i+0.5);};
+  var grid='',yLabels='',bars='',xLabels='';
+  for(var t=0;t<=intervals;t++){
+    var y=T+plotH-(t/intervals)*plotH;
+    grid+='<line x1="'+L+'" y1="'+y.toFixed(1)+'" x2="'+(W-R)+'" y2="'+y.toFixed(1)+'" class="fin-grid-line'+(t===0?' fin-base-line':'')+'"/>';
+    yLabels+='<text x="'+(L-10)+'" y="'+(y+3.5).toFixed(1)+'" text-anchor="end" class="fin-axis-label">'+esc(finAxisMoney(max*t/intervals))+'</text>';
+  }
+  var barW=Math.max(2,Math.min(22,(slotW-6)/2));
+  var gap=Math.max(2,Math.min(4,slotW*0.1));
+  var every=n<=8?1:Math.ceil(n/6);
+  series.forEach(function(row,i){
+    var cx=centerX(i),revenue=finNumber(row.revenue),cost=finNumber(row.total_cost);
+    var revH=(Math.min(revenue,max)/max)*plotH,costH=(Math.min(cost,max)/max)*plotH;
+    var xRev=cx-(barW*2+gap)/2,xCost=xRev+barW+gap;
+    var tip=(row.label||row.date||'')+' · Thu '+money(revenue)+' · '+(canPayroll?'Chi ':'Nhập hàng ')+money(cost)+' · '+finNumber(row.orders)+' đơn';
+    if(canPayroll)tip+=' · LN '+money(finNumber(row.profit));
+    bars+='<g class="fin-slot"><title>'+esc(tip)+'</title>';
+    if(revenue>0)bars+='<rect x="'+xRev.toFixed(1)+'" y="'+(T+plotH-revH).toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+Math.max(1,revH).toFixed(1)+'" rx="1.5" class="fin-bar-rev"/>';
+    if(cost>0)bars+='<rect x="'+xCost.toFixed(1)+'" y="'+(T+plotH-costH).toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+Math.max(1,costH).toFixed(1)+'" rx="1.5" class="fin-bar-cost"/>';
+    bars+='<rect x="'+(L+slotW*i).toFixed(1)+'" y="'+T+'" width="'+slotW.toFixed(1)+'" height="'+plotH+'" fill="transparent" pointer-events="all"/></g>';
+    if(i%every===0||i===n-1){
+      xLabels+='<text x="'+cx.toFixed(1)+'" y="'+(H-14)+'" text-anchor="middle" class="fin-axis-label">'+esc(row.label||'')+'</text>';
+    }
+  });
+  var costLabel=canPayroll?'tổng chi phí':'chi nhập hàng';
+  var aria='Biểu đồ cột so sánh doanh thu và '+costLabel+' theo ngày trong kỳ '+esc((report&&report.range_label)||'');
+  return '<svg class="fin-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+aria+'" preserveAspectRatio="xMidYMid meet">'+
+    '<desc>'+esc('Tổng doanh thu '+money(finSummaryValue(report,'revenue'))+' và '+costLabel+' '+money(finSummaryValue(report,'total_cost'))+' trong '+((report&&report.range_label)||'kỳ báo cáo'))+'</desc>'+
+    grid+yLabels+bars+xLabels+
+  '</svg>';
+}
+function finPaymentCardBody(report){
+  var methods=(report&&report.payment_methods)||[];
+  var summary=(report&&report.summary)||{};
+  if(!methods.length){
+    return '<div class="fin-donut-wrap fin-donut-empty">'+
+      '<div class="fin-donut-box"><svg class="fin-donut" viewBox="0 0 220 220" role="img" aria-label="Chưa có doanh thu theo phương thức thanh toán">'+
+        '<circle cx="110" cy="110" r="76" fill="none" stroke="var(--paper-3)" stroke-width="24" opacity=".72"/>'+
+        '<text x="110" y="101" text-anchor="middle" class="fin-donut-label">TỔNG THU</text>'+
+        '<text x="110" y="127" text-anchor="middle" class="fin-donut-val">0đ</text>'+
+        '<text x="110" y="145" text-anchor="middle" class="fin-donut-sub">Chưa phát sinh</text>'+
+      '</svg></div>'+
+      '<div class="fin-legend-empty">Chưa có khoản thu nào trong kỳ. Doanh thu sẽ được phân bổ theo COD, QR và tiền mặt tại bàn.</div>'+
+    '</div>';
+  }
+  var total=0;
+  methods.forEach(function(method){total+=finNumber(method.amount);});
+  var offset=0,segs='';
+  methods.forEach(function(method){
+    var share=total>0?finNumber(method.amount)/total*100:0;
+    var dash=Math.max(0.4,share-0.8);
+    segs+='<circle cx="110" cy="110" r="76" fill="none" stroke="'+finToneVar(method.tone)+'" stroke-width="24" pathLength="100" stroke-dasharray="'+dash.toFixed(2)+' '+(100-dash).toFixed(2)+'" stroke-dashoffset="'+(-offset).toFixed(2)+'" transform="rotate(-90 110 110)" class="fin-donut-seg"><title>'+esc((method.name||'')+': '+money(finNumber(method.amount))+' ('+dec(finNumber(method.share),1)+'%)')+'</title></circle>';
+    offset+=share;
+  });
+  var legend=methods.map(function(method){
+    return '<li>'+
+      '<span class="fin-swatch tone-'+esc(method.tone||'ink')+'"></span>'+
+      '<span class="fin-legend-name" title="'+esc(method.name||'')+'">'+esc(method.name||'')+'</span>'+
+      '<span class="fin-legend-amt">'+money(finNumber(method.amount))+'</span>'+
+      '<span class="fin-legend-meta"><span>'+finNumber(method.count)+' giao dịch</span><span>'+dec(finNumber(method.share),1)+'%</span></span>'+
+    '</li>';
+  }).join('');
+  return '<div class="fin-donut-wrap">'+
+    '<div class="fin-donut-box"><svg class="fin-donut" viewBox="0 0 220 220" role="img" aria-label="Cơ cấu doanh thu theo phương thức thanh toán">'+
+      '<title>'+esc('Tổng thu '+money(total)+' · '+finNumber(summary.completed_orders)+' đơn')+'</title>'+
+      '<circle cx="110" cy="110" r="76" fill="none" stroke="var(--paper-3)" stroke-width="24" opacity=".72"/>'+
+      segs+
+      '<text x="110" y="101" text-anchor="middle" class="fin-donut-label">TỔNG THU</text>'+
+      '<text x="110" y="127" text-anchor="middle" class="fin-donut-val">'+esc(finCompactMoney(total))+'</text>'+
+      '<text x="110" y="145" text-anchor="middle" class="fin-donut-sub">'+finNumber(summary.completed_orders)+' đơn hoàn tất</text>'+
+    '</svg></div>'+
+    '<ul class="fin-legend">'+legend+'</ul>'+
+  '</div>';
+}
+function finTopCardBody(report){
+  var items=(report&&report.top_items)||[];
+  if(!items.length)return finEmptyChartHtml('Chưa có món bán ra','Các món trong đơn đã thu sẽ được xếp hạng tại đây.');
+  var maxQty=0;
+  items.forEach(function(item){maxQty=Math.max(maxQty,finNumber(item.quantity));});
+  if(maxQty<=0)maxQty=1;
+  return '<div class="fin-top-list">'+items.map(function(item,index){
+    var qty=finNumber(item.quantity);
+    var pct=Math.max(4,Math.round(qty/maxQty*100));
+    var rank=(index+1)<10?'0'+(index+1):String(index+1);
+    return '<div class="fin-top-item">'+
+      '<div class="fin-top-head"><span class="fin-rank">'+rank+'</span><span class="fin-top-name" title="'+esc(item.name||'')+'">'+esc(item.name||'')+'</span><span class="fin-top-qty">×'+qty+'</span></div>'+
+      '<div class="fin-top-bar" aria-hidden="true"><i style="width:'+pct+'%"></i></div>'+
+      '<div class="fin-top-foot"><span>'+money(finNumber(item.revenue))+'</span><span>'+dec(finNumber(item.quantity_share),1)+'% sản lượng</span></div>'+
+    '</div>';
+  }).join('')+'</div>';
+}
+function finLedgerCardBody(report){
+  var rows=(report&&report.recent_transactions)||[];
+  if(!rows.length)return finEmptyChartHtml('Chưa có giao dịch','Đơn đã thu và phiếu nhập hàng trong kỳ sẽ xuất hiện tại đây.');
+  return '<div class="fin-ledger">'+rows.map(function(tx){
+    var income=tx.type==='income';
+    var subtitle=tx.subtitle||'';
+    return '<div class="fin-ledger-row">'+
+      '<span class="fin-ledger-mark '+(income?'in':'out')+'" aria-hidden="true">'+(income?'+':'−')+'</span>'+
+      '<div class="fin-ledger-main">'+
+        '<div class="fin-ledger-title" title="'+esc(tx.title||'')+'">'+esc(tx.title||'')+'</div>'+
+        (subtitle?'<div class="fin-ledger-sub" title="'+esc(subtitle)+'">'+esc(subtitle)+'</div>':'')+
+      '</div>'+
+      '<div class="fin-ledger-side">'+
+        '<b class="fin-ledger-amount '+(income?'in':'out')+'">'+(income?'+':'−')+money(finNumber(tx.amount))+'</b>'+
+        '<span class="fin-ledger-time">'+esc(tx.at||'')+'</span>'+
+      '</div>'+
+    '</div>';
+  }).join('')+'</div>';
+}
+function finKpiCard(opts){
+  return '<article class="fin-kpi tone-'+opts.tone+(opts.negative?' is-negative':'')+'">'+
+    '<div class="fin-kpi-top"><span class="fin-kpi-ico">'+ic(opts.icon)+'</span><span class="fin-kpi-index">'+opts.index+'</span></div>'+
+    '<div class="fin-kpi-label">'+esc(opts.label)+'</div>'+
+    '<div class="fin-kpi-value num">'+opts.value+'</div>'+
+    '<div class="fin-kpi-sub">'+opts.sub+'</div>'+
+    (opts.extra||'')+
+    (opts.foot?'<div class="fin-kpi-foot">'+opts.foot+'</div>':'')+
+  '</article>';
+}
+function finKpisHtml(report){
+  var s=(report&&report.summary)||{};
+  var canPayroll=!!(report&&report.can_view_payroll);
+  var revenue=finNumber(s.revenue),completed=finNumber(s.completed_orders);
+  var cards='';
+  cards+=finKpiCard({
+    tone:'terra',icon:'cash',index:'01',label:'Doanh thu',
+    value:money(revenue),
+    sub:'Online '+money(finNumber(s.online_revenue))+' · Tại bàn '+money(finNumber(s.dine_in_revenue)),
+    foot:'TB '+money(finNumber(s.revenue_per_day))+'/ngày · '+money(finNumber(s.avg_order_value))+'/đơn'
+  });
+  if(canPayroll){
+    var totalCost=finNumber(s.total_cost),purchase=finNumber(s.purchase_cost),salary=finNumber(s.salary_cost);
+    var purchasePct=totalCost>0?Math.max(0,Math.min(100,purchase/totalCost*100)):0;
+    var payrollPct=totalCost>0?100-purchasePct:0;
+    var costBar='<div class="fin-costbar" aria-hidden="true"><i class="purchase" style="width:'+purchasePct.toFixed(1)+'%"></i><i class="payroll" style="width:'+payrollPct.toFixed(1)+'%"></i></div>'+
+      '<div class="fin-costkeys"><span><i class="k purchase"></i>Nhập hàng '+money(purchase)+'</span><span><i class="k payroll"></i>Lương '+money(salary)+'</span></div>';
+    cards+=finKpiCard({
+      tone:'ink',icon:'box',index:'02',label:'Tổng chi',
+      value:money(totalCost),
+      sub:'Nhập hàng + lương phân bổ',
+      extra:costBar
+    });
+    var profit=finNumber(s.profit);
+    cards+=finKpiCard({
+      tone:profit>=0?'ok':'bad',icon:'chart',index:'03',label:'Lợi nhuận',
+      value:(profit<0?'−':'')+money(Math.abs(profit)),
+      sub:revenue>0?('Biên lợi nhuận '+dec(finNumber(s.profit_margin),1)+'%'):'Chưa có doanh thu trong kỳ',
+      foot:'Doanh thu − tổng chi phí',
+      negative:profit<0
+    });
+    cards+=finKpiCard({
+      tone:'gold',icon:'check-circle',index:'04',label:'Đơn hoàn tất',
+      value:String(completed),
+      sub:'Online '+finNumber(s.online_orders)+' · Tại bàn '+finNumber(s.dine_in_orders),
+      foot:finNumber(s.purchase_count)+' phiếu nhập hàng trong kỳ'
+    });
+  }else{
+    cards+=finKpiCard({
+      tone:'ink',icon:'box',index:'02',label:'Chi nhập hàng',
+      value:money(finNumber(s.purchase_cost)),
+      sub:finNumber(s.purchase_count)+' phiếu nhập kho trong kỳ',
+      foot:'Lương & lợi nhuận do quản trị chi nhánh xem'
+    });
+    cards+=finKpiCard({
+      tone:'gold',icon:'check-circle',index:'03',label:'Đơn hoàn tất',
+      value:String(completed),
+      sub:'Online '+finNumber(s.online_orders)+' · Tại bàn '+finNumber(s.dine_in_orders),
+      foot:'Đơn đã thu tiền trong kỳ'
+    });
+    cards+=finKpiCard({
+      tone:'terra',icon:'dish',index:'04',label:'Giá trị TB/đơn',
+      value:money(finNumber(s.avg_order_value)),
+      sub:'Doanh thu / số đơn hoàn tất',
+      foot:'Kỳ báo cáo '+finNumber(report&&report.days)+' ngày'
+    });
+  }
+  return '<div class="fin-kpis">'+cards+'</div>';
+}
+function finReportHeadHtml(){
+  var current=branchFinanceRange();
+  var seg=BRANCH_FINANCE_RANGES.map(function(range){
+    var active=range[0]===current;
+    return '<button type="button" class="'+(active?'on':'')+'" data-act="finrange" data-r="'+range[0]+'" aria-pressed="'+(active?'true':'false')+'">'+esc(range[1])+'</button>';
+  }).join('');
+  return '<div class="fin-head">'+
+    '<div class="fin-head-copy">'+
+      '<div class="fin-kicker"><span class="fin-kicker-line" aria-hidden="true"></span>Báo cáo tài chính chi nhánh</div>'+
+      '<h2 class="fin-title" id="fin-title">Thu chi <span class="it">& doanh thu</span></h2>'+
+      '<p class="fin-sub">Doanh thu đã thu, chi phí vận hành và hiệu quả kinh doanh của chi nhánh theo từng ngày.</p>'+
+    '</div>'+
+    '<div class="fin-controls">'+
+      '<div class="seg fin-range" role="group" aria-label="Kỳ báo cáo thu chi">'+seg+'</div>'+
+      '<button type="button" class="btn ghost sm fin-refresh" data-act="finrefresh"'+(branchFinanceLoading?' disabled':'')+'>'+(branchFinanceLoading?'Đang tải…':'Làm mới')+'</button>'+
+    '</div>'+
+  '</div>';
+}
+function finMetaHtml(report){
+  return '<div class="fin-meta">'+
+    '<span class="fin-meta-dot" aria-hidden="true"></span>'+
+    '<span><b>'+esc(report.range_label||'')+'</b></span>'+
+    '<span class="fin-meta-sep">/</span>'+
+    '<span>'+esc(report.date_from_display||'')+' – '+esc(report.date_to_display||'')+'</span>'+
+    '<span class="fin-meta-sep">/</span>'+
+    '<span>'+finNumber(report.days)+' ngày</span>'+
+    '<span class="fin-live">'+(branchFinanceLoading?'<i class="fin-spin" aria-hidden="true"></i>Đang cập nhật…':'Cập nhật '+esc(report.updated_at||''))+'</span>'+
+  '</div>';
+}
+function finRoleNoteHtml(){
+  return '<div class="fin-role-note">'+ic('lock')+'<span>Bạn đang xem với quyền nhân viên chi nhánh: chi phí lương và lợi nhuận chỉ hiển thị cho quản trị chi nhánh.</span></div>';
+}
+function finSkeletonHtml(){
+  var cards='';
+  for(var i=0;i<4;i++)cards+='<div class="fin-sk-card"></div>';
+  return '<div class="fin-meta"><span class="fin-meta-dot" aria-hidden="true"></span><span>Đang tổng hợp số liệu thu chi…</span></div>'+
+    '<div class="fin-skeleton" aria-hidden="true">'+cards+
+      '<div class="fin-sk-card wide"></div><div class="fin-sk-card side"></div>'+
+      '<div class="fin-sk-card wide"></div><div class="fin-sk-card side"></div>'+
+    '</div>';
+}
+function finErrorHtml(message){
+  return '<div class="fin-error" role="alert">'+
+    '<div class="fin-error-copy">'+
+      '<span class="fin-error-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 19.5h18.4L12 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9v5M12 16.8v.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>'+
+      '<div><b>Không tải được báo cáo thu chi</b><span>'+esc(message||'Vui lòng thử lại sau ít phút.')+'</span></div>'+
+    '</div>'+
+    '<button type="button" class="btn sm" data-act="finrefresh">Thử lại</button>'+
+  '</div>';
+}
+function branchFinanceSectionHtml(){
+  var report=branchFinanceReport,error=branchFinanceError,loading=branchFinanceLoading;
+  var html='<section class="fin-report" aria-labelledby="fin-title">'+finReportHeadHtml();
+  if(!report){
+    html+=loading?finSkeletonHtml():finErrorHtml(error);
+    return html+'</section>';
+  }
+  html+=finMetaHtml(report);
+  if(error)html+='<div class="fin-inline-error" role="status"><span><b>Chưa cập nhật được số liệu mới:</b> '+esc(error)+'</span><button type="button" class="btn ghost sm" data-act="finrefresh">Thử lại</button></div>';
+  if(!report.can_view_payroll)html+=finRoleNoteHtml();
+  html+=finKpisHtml(report);
+  var canPayroll=!!report.can_view_payroll;
+  var costLegend=canPayroll?'Chi phí':'Chi nhập hàng';
+  var topCount=(report.top_items||[]).length;
+  var ledgerCount=(report.recent_transactions||[]).length;
+  html+='<div class="fin-grid">'+
+    '<section class="fin-card fin-span-8">'+
+      '<div class="fin-card-head">'+
+        '<div><div class="fin-card-eyebrow">Dòng tiền theo ngày</div><h3 class="fin-card-title">Xu hướng thu – chi</h3><p class="fin-card-note">So sánh doanh thu đã thu với '+costLegend.toLowerCase()+' trong '+finNumber(report.days)+' ngày</p></div>'+
+        '<div class="fin-legend-chips"><span class="fin-legend-chip"><i class="fin-dot tone-terra"></i>Doanh thu '+money(finSummaryValue(report,'revenue'))+'</span><span class="fin-legend-chip"><i class="fin-dot tone-cost"></i>'+esc(costLegend)+' '+money(finSummaryValue(report,'total_cost'))+'</span></div>'+
+      '</div>'+
+      '<div class="fin-chart-wrap">'+finTrendChart(report)+'</div>'+
+    '</section>'+
+    '<section class="fin-card fin-span-4">'+
+      '<div class="fin-card-head"><div><div class="fin-card-eyebrow">Cơ cấu doanh thu</div><h3 class="fin-card-title">Phương thức thanh toán</h3><p class="fin-card-note">Tỷ trọng các nguồn thu đã ghi nhận</p></div></div>'+
+      finPaymentCardBody(report)+
+    '</section>'+
+    '<section class="fin-card fin-span-5 fin-top-card">'+
+      '<div class="fin-card-head"><div><div class="fin-card-eyebrow">Sản phẩm</div><h3 class="fin-card-title">Món bán chạy</h3><p class="fin-card-note">Xếp hạng theo số lượng trong đơn hoàn tất</p></div><span class="cap fin-card-corner">Top '+topCount+'</span></div>'+
+      finTopCardBody(report)+
+    '</section>'+
+    '<section class="fin-card fin-span-7">'+
+      '<div class="fin-card-head"><div><div class="fin-card-eyebrow">Sổ giao dịch</div><h3 class="fin-card-title">Thu chi gần đây</h3><p class="fin-card-note">Đơn đã thu và phiếu nhập hàng mới nhất trong kỳ</p></div><span class="cap fin-card-corner">'+ledgerCount+' bản ghi</span></div>'+
+      finLedgerCardBody(report)+
+    '</section>'+
+  '</div>'+
+  '<div class="fin-footnotes">'+
+    '<span>• Doanh thu ghi nhận khi đơn giao hoàn tất đã thu tiền hoặc đơn tại bàn hoàn tất &amp; đã thanh toán.</span>'+
+    (canPayroll
+      ?'<span>• Tổng chi = nhập hàng thực tế + lương phân bổ (lương tháng hiện hành của nhân sự đang hoạt động × số ngày / 30); lợi nhuận = doanh thu − tổng chi.</span>'
+      :'<span>• Chi nhập hàng lấy từ phiếu nhập kho thực tế; chi phí lương và lợi nhuận chỉ hiển thị với quản trị chi nhánh.</span>')+
+  '</div>';
+  return html+'</section>';
+}
+
 /* ================= BRANCH DASHBOARD ================= */
 V['b-dash']={dj:['/api/branch/orders/','branch/dashboard.html','GET /api/branch/orders/'],html:function(){
+  if(isDeliveryRole()){
+    var branchName=branchData?branchData.name:(app.getAttribute('data-branch-name')||'Chi nhánh');
+    var deliveringOrders=branchOrders.filter(function(order){return order.status==='delivering'});
+    var completedCount=branchOrders.filter(function(order){return order.status==='completed'}).length;
+    var codDue=deliveringOrders.filter(function(order){return order.payment_method==='cod'&&order.payment_status!=='paid'}).reduce(function(sum,order){return sum+Number(order.total||0)},0);
+    return ph(esc(branchName),'Giao hàng <span class="it">của tôi</span>','<button class="btn terra" data-act="go" data-k="b-ship">Mở trang giao hàng</button>')+
+      '<div class="bento"><div class="plate s4 terra"><div class="kpi"><span class="cap">Đơn đang giao</span><span class="num">'+deliveringOrders.length+'</span></div></div>'+
+      '<div class="plate s4"><div class="kpi"><span class="cap">COD cần thu</span><span class="num" style="font-size:clamp(24px,3vw,42px)">'+money(codDue)+'</span></div></div>'+
+      '<div class="plate s4"><div class="kpi"><span class="cap">Đơn đã hoàn thành</span><span class="num">'+completedCount+'</span></div></div>'+
+      '<section class="plate s12"><div class="row"><h2 class="h3 grow">Đơn đang giao</h2><button class="btn sm terra" data-act="go" data-k="b-ship">Xem chi tiết</button></div>'+
+      (deliveringOrders.length?deliveringOrders.slice(0,6).map(function(order){
+        return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+
+          '<div class="sub dim" style="font-size:12px">'+esc(order.delivery_address)+'</div>'+
+          '<div class="sub">'+order.items.map(function(item){return esc(item.name)+' × '+item.quantity}).join(', ')+'</div></span>'+
+          '<span class="row" style="flex-wrap:nowrap"><b class="mono">'+money(order.total)+'</b>'+deliveryPayBadge(order)+'</span></div>';
+      }).join(''):'<div class="empty">Bạn chưa nhận đơn nào đang giao. Mở mục Giao hàng để nhận đơn sẵn sàng.</div>')+'</section></div>';
+  }
   var branchName=branchData?branchData.name:(app.getAttribute('data-branch-name')||'Chi nhánh');
   var count=function(status){return branchOrders.filter(function(order){return order.status===status}).length};
   var readyCount=count('ready');
@@ -398,7 +925,7 @@ V['b-dash']={dj:['/api/branch/orders/','branch/dashboard.html','GET /api/branch/
   var summary=branchOrdersError?
     '<div class="plate"><div class="row"><span class="grow">'+esc(branchOrdersError)+'</span><button class="btn" data-act="brefresh">Thử tải lại</button></div></div>':
     '<div class="bento"><div class="plate s3 terra"><div class="kpi"><span class="cap">Chờ tiếp nhận (Ship)</span><span class="num">'+count('pending')+'</span></div></div>'+
-    '<div class="plate s3"><div class="kpi"><span class="cap">Sẵn sàng giao</span><span class="num">'+readyCount+'</span>'+(readyCount>0?'<button class="btn sm" data-act="go" data-k="b-ship">Chọn shipper</button>':'')+'</div></div>'+
+    '<div class="plate s3"><div class="kpi"><span class="cap">Sẵn sàng giao</span><span class="num">'+readyCount+'</span>'+(readyCount>0?'<button class="btn sm" data-act="go" data-k="b-ship">Xem mục Giao hàng</button>':'')+'</div></div>'+
     '<div class="plate s3"><div class="kpi"><span class="cap">Đơn tại bàn mới</span><span class="num">'+branchDineInOrders.filter(function(o){return o.status==='pending'}).length+'</span>'+(branchDineInOrders.filter(function(o){return o.status==='pending'}).length>0?'<button class="btn sm" data-act="go" data-k="b-dine-in">Xử lý</button>':'')+'</div></div>'+
     '<div class="plate ink s3"><div class="kpi"><span class="cap">Đang giao</span><span class="num">'+count('delivering')+'</span></div></div>'+
     '<section class="plate s12"><div class="row"><h2 class="h3">Đơn giao hàng gần đây</h2><button class="btn ghost sm" data-act="go" data-k="b-orders">Mở hộp đơn</button></div>'+
@@ -406,6 +933,7 @@ V['b-dash']={dj:['/api/branch/orders/','branch/dashboard.html','GET /api/branch/
       return '<div class="il"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+'<div class="sub">'+esc(order.items.map(function(item){return item.name+' × '+item.quantity}).join(', '))+'</div></span><span class="pill '+branchStatusClass(order.status)+'">'+esc(order.status_label)+'</span></div>';
     }).join(''):'<div class="empty">Chưa có đơn hàng.</div>')+'</section></div>';
   return ph(branchName,'Tổng quan <span class="it">chi nhánh</span>')+summary+
+    branchFinanceSectionHtml()+
     '<div class="bento" style="margin-top:20px"><section class="plate s6"><div class="row"><h2 class="h3">Kho sắp hết</h2><button class="btn ghost sm" data-act="go" data-k="b-inv">Mở kho</button></div>'+
     (low.length?low.map(function(item){return '<div class="il"><span>'+esc(item.name)+'</span><span class="mono">'+item.quantity+' / '+item.min_quantity+' '+item.unit+'</span></div>'}).join(''):'<div class="empty">Kho đủ hàng.</div>')+'</section>'+
     '<section class="plate s6"><div class="row"><h2 class="h3">Món cần kiểm tra</h2><button class="btn ghost sm" data-act="go" data-k="b-menu">Quản lý</button></div>'+
@@ -429,7 +957,7 @@ ACT.cleardel = function() {
 ACT.bst=function(d){S.bst=d.s;render()};
 ACT.bsel=function(d){S.bsel=d.no;render()};
 V['b-orders'].html=branchOrderPage;
-ACT.brefresh=function(){Promise.all([loadBranchOrders(),loadBranchIngredients(),loadBranchHistory(),loadDineInOrders(),loadBranchTables(),loadPurchaseHistory(),loadBranchProductsAvailability()]).then(function(){render()})};
+ACT.brefresh=function(){branchReloadAfterAction().then(function(){render()})};
 ACT.bclaim=function(d){
   branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/claim/',undefined,'Chi nhánh đã nhận đơn.');
 };
@@ -485,26 +1013,39 @@ function openOrderInvoice(order,onPrinted){
   return true;
 }
 ACT.bstatus=function(d){
-  var labels={
-    preparing:'Đã chuyển đơn sang đang chuẩn bị.',
-    ready:'Đơn đã sẵn sàng giao.',
-    completed:'Đã xác nhận đơn giao hoàn tất.'
-  };
-  var message=labels[d.status]||'Đã cập nhật trạng thái.';
+  if(branchActionPending)return;
+  if(isDeliveryRole()){
+    if(d.status!=='completed'){toast('Nhân viên giao hàng chỉ được xác nhận hoàn tất đơn đang giao của mình.');return}
+    var deliveredOrder=branchOrders.filter(function(row){return row.code===d.no})[0];
+    var deliveredMessage=deliveredOrder&&deliveredOrder.payment_method==='cod'
+      ?'Đã xác nhận giao hàng và thu tiền COD.'
+      :'Đã xác nhận giao hàng thành công.';
+    branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},deliveredMessage);
+    return;
+  }
+  if(!canManageBranchOps()){toast('Bạn không có quyền cập nhật trạng thái đơn.');return}
+  if(d.status==='completed'){
+    toast('Đơn đã có shipper nhận — chỉ shipper mới được xác nhận hoàn tất trong mục Giao hàng.');
+    return;
+  }
   if(d.status==='preparing'){
     var order=branchOrders.filter(function(row){return row.code===d.no})[0];
     if(!order){toast('Không tìm thấy dữ liệu đơn để lập hóa đơn.');return}
     if(!openOrderInvoice(order))return;
-    message='Đã mở hóa đơn. Chọn In hoặc Lưu dưới dạng PDF; đơn sẽ chuyển sang đang chuẩn bị.';
+    branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},'Đã mở hóa đơn. Chọn In hoặc Lưu dưới dạng PDF; đơn sẽ chuyển sang đang chuẩn bị.');
+    return;
   }
-  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},message);
+  if(d.status!=='ready'){toast('Trạng thái cập nhật không hợp lệ.');return}
+  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/status/',{status:d.status},'Đơn đã sẵn sàng giao.');
 };
 ACT.bcodpaid=function(d){
+  if(!canManageBranchOps()){toast('Chỉ quản trị chi nhánh hoặc nhân viên chi nhánh mới được xác nhận thu COD.');return}
   branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/cod-payment/',undefined,'Đã xác nhận thu tiền COD và tạo phiếu thanh toán.');
 };
 
 /* ---- branch history ---- */
 V['b-history']={dj:['/api/branch/order-history/','branch/history.html','Lịch sử đơn'],html:function(){
+  if(!canManageBranchOps())return branchAccessDenied('Lịch sử đơn','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép xem lịch sử đơn hàng.');
   if (S.histQ === undefined) S.histQ = '';
   if (S.histFilterType === undefined) S.histFilterType = 'all';
   
@@ -634,6 +1175,7 @@ ACT.clearhist = function() {
 
 /* ---- branch purchase history ---- */
 V['b-purchase-history']={dj:['/api/branch/purchase-history/','branch/purchase_history.html','Lịch sử nhập hàng'],html:function(){
+  if(!canManageBranchOps())return branchAccessDenied('Lịch sử nhập hàng','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép xem lịch sử nhập hàng.');
   if (S.purQ === undefined) S.purQ = '';
   if (S.purFilterType === undefined) S.purFilterType = 'all';
   
@@ -753,6 +1295,7 @@ ACT.clearpur = function() {
 
 /* ---- branch menu ---- */
 V['b-menu']={dj:['/chi-nhanh/thuc-don/','branch/menu_availability.html','BranchMenuView'],html:function(){
+  if(!canManageBranchOps())return branchAccessDenied('Thực đơn chi nhánh','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép cập nhật trạng thái món.');
   var b=BM[S.br], q=fold(S.bmq?S.bmq.trim():'');
   var branchLabel=app.getAttribute('data-branch-name')||b.n;
   
@@ -822,6 +1365,7 @@ ACT.avset=function(d){
 function stepOf(u){return {kg:1,'hộp':5,'lọ':5,'bìa':10,'quả':12,'cái':50}[u]||1}
 
 V['b-inv']={dj:['/api/branch/ingredients/','branch/inventory.html','InventoryListView'],html:function(){
+  if(!canManageBranchOps())return branchAccessDenied('Kho hàng','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép truy cập kho hàng.');
   var b=BM[S.br], q=fold(S.binvQ ? S.binvQ.trim() : '');
   var all = branchIngredients || [];
   var l = all.filter(function(r){ return !q || fold(r.name).indexOf(q)>-1; });
@@ -1067,53 +1611,828 @@ window.submitNewIngredient = function() {
 };
 
 /* ---- delivery ---- */
-V['b-ship']={dj:['/api/branch/orders/','branch/delivery.html','POST assign shipper + update status'],html:function(){
-  function orderRows(status,actionLabel,nextStatus){
-    var matches=branchOrders.filter(function(order){return order.status===status});
-    if(!matches.length)return '<div class="empty">Chưa có đơn.</div>';
-    return matches.map(function(order){
-      var control;
-      if(status==='ready'){
-        var options=branchShippers.map(function(shipper){
-          return '<option value="'+shipper.id+'">'+esc(shipper.name)+(shipper.phone?' · '+esc(shipper.phone):'')+' · đang giao '+shipper.active_orders+'</option>';
-        }).join('');
-        control=branchShippers.length?
-          '<span class="row" style="flex-wrap:nowrap"><select id="shipper_'+esc(order.code)+'" class="in" style="width:auto;padding:7px 8px"><option value="">Chọn shipper</option>'+options+'</select><button class="btn sm terra" data-act="bassign" data-no="'+esc(order.code)+'">Giao</button></span>':
-          '<span class="dim">Chưa có tài khoản shipper đang hoạt động được gán vào chi nhánh.</span>';
-      }else{
-        var orderActionLabel=order.payment_method==='cod'?'Xác nhận giao và thu COD':actionLabel;
-        control='<button class="btn sm terra" data-act="bstatus" data-no="'+esc(order.code)+'" data-status="'+nextStatus+'">'+orderActionLabel+'</button>';
-      }
-      return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+
-        '<div class="sub dim" style="font-size:12px">'+esc(order.delivery_address)+' · '+esc(order.recipient_phone)+'</div>'+
-        '<div class="sub">'+order.items.map(function(item){return esc(item.name)+' × '+item.quantity}).join(', ')+'</div>'+
-        (order.shipper_name?'<div class="sub">Shipper: '+esc(order.shipper_name)+(order.shipper_phone?' · '+esc(order.shipper_phone):'')+'</div>':'')+
-        '</span>'+control+'</div>';
-    }).join('');
+function deliveryPayBadge(order){
+  if(order.payment_method==='cod'){
+    return order.payment_status==='paid'?pill('Đã thu COD','ok'):pill('COD · '+money(order.total),'terra');
   }
-  var completed=branchOrders.filter(function(order){return order.status==='completed'});
-  var content=branchOrdersError?
-    '<div class="empty">'+esc(branchOrdersError)+'<br><br><button class="btn" data-act="brefresh">Thử tải lại</button></div>':
-    '<div class="row" style="margin-bottom:18px"><button class="btn ghost" data-act="brefresh">Làm mới</button><span class="dim">Chọn shipper thuộc chi nhánh để bắt đầu giao đơn.</span></div>'+
-    '<div class="bento"><section class="plate s12"><div class="row"><h2 class="h3">Chờ phân công shipper</h2><span class="pill warn right">'+branchOrders.filter(function(order){return order.status==='ready'}).length+' đơn</span></div>'+
-    orderRows('ready','','')+'</section>'+
-    '<section class="plate s12"><div class="row"><h2 class="h3">Đang giao</h2><span class="pill ok right">'+branchOrders.filter(function(order){return order.status==='delivering'}).length+' đơn</span></div>'+
-    orderRows('delivering','Xác nhận hoàn tất','completed')+'</section>'+
-    '<section class="plate s12"><div class="row"><h2 class="h3">Đã hoàn thành</h2><span class="pill ok right">'+completed.length+' đơn</span></div>'+
-    (completed.length?completed.map(function(order){
-      var confirmCod=order.payment_method==='cod'&&order.payment_status!=='paid'?'<button class="btn sm ghost" data-act="bcodpaid" data-no="'+esc(order.code)+'">Xác nhận đã thu COD</button>':'';
-      return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+'<div class="sub dim">'+esc(order.shipper_name||'')+' · '+esc(order.delivery_address)+'</div>'+(order.payment_method==='cod'&&order.payment_status!=='paid'?'<div class="sub">'+esc(order.payment_status_label)+'</div>':'')+'</span><span class="row" style="flex-wrap:nowrap"><b class="mono">'+money(order.total)+'</b>'+confirmCod+'</span></div>';
-    }).join(''):'<div class="empty">Chưa có đơn hoàn thành.</div>')+'</section></div>';
-  return ph(branchData?esc(branchData.name):'Chi nhánh','Giao <span class="it">hàng</span>')+content;
+  return order.payment_status==='paid'?pill('Đã thanh toán QR','ok'):pill('QR chưa thanh toán','bad');
+}
+
+function deliveryOrderCard(order, isAvailable){
+  var codUnpaid=order.payment_method==='cod'&&order.payment_status!=='paid';
+  return '<article class="ship-card">'+
+    '<div class="ship-head"><div><b class="mono ship-code">'+esc(order.code)+'</b><div class="sub dim">'+esc(new Date(order.created_at).toLocaleString('vi-VN'))+'</div></div>'+
+    deliveryPayBadge(order)+'</div>'+
+    '<div class="ship-block"><div class="cap">Khách nhận hàng</div>'+
+      '<div><b>'+esc(order.recipient_name)+'</b>'+(order.recipient_phone?' <a class="ship-phone mono" href="tel:'+esc(order.recipient_phone)+'">'+esc(order.recipient_phone)+'</a>':'')+'</div>'+
+      '<div class="dim" style="font-size:13px">'+esc(order.delivery_address)+'</div>'+
+      (order.note?'<div class="ship-note">Ghi chú: '+esc(order.note)+'</div>':'')+
+    '</div>'+
+    '<div class="ship-block"><div class="cap">Món cần giao</div>'+
+      order.items.map(function(item){return '<div class="il"><span>'+esc(item.name)+' <b class="mono">× '+item.quantity+'</b>'+(item.note?'<div class="sub">Ghi chú món: '+esc(item.note)+'</div>':'')+'</span><span class="mono">'+money(item.line_total)+'</span></div>'}).join('')+
+    '</div>'+
+    '<div class="ship-foot"><div><div class="cap">'+(codUnpaid?'Tiền cần thu':'Tổng đơn')+'</div><b class="num" style="font-size:24px">'+money(order.total)+'</b></div>'+
+    (isAvailable
+      ? '<button class="btn terra" data-act="bclaimship" data-no="'+esc(order.code)+'">Nhận đơn</button>'
+      : '<button class="btn terra" data-act="bstatus" data-no="'+esc(order.code)+'" data-status="completed">'+(codUnpaid?'Xác nhận đã giao & thu COD':'Xác nhận đã giao hàng')+'</button>')+'</div>'+
+  '</article>';
+}
+
+function shipPageTitle(deliveryView){
+  return deliveryView?'Giao hàng <span class="it">của tôi</span>':'Giao <span class="it">hàng</span>';
+}
+
+V['b-ship']={dj:['/api/branch/orders/','branch/delivery.html','GET orders + POST claim-delivery/status'],html:function(){
+  var deliveryView=isDeliveryRole();
+  var branchName=branchData?branchData.name:(app.getAttribute('data-branch-name')||'Chi nhánh');
+  var refreshBtn='<button class="btn ghost" data-act="brefresh">Làm mới</button>';
+  if(branchOrdersError){
+    return ph(esc(branchName),shipPageTitle(deliveryView),'')+
+      '<div class="empty">'+esc(branchOrdersError)+'<br><br><button class="btn terra" data-act="brefresh">Thử tải lại</button></div>';
+  }
+
+  if(deliveryView){
+    var available=branchOrders.filter(function(order){return order.status==='ready'});
+    var delivering=branchOrders.filter(function(order){return order.status==='delivering'});
+    var completed=branchOrders.filter(function(order){return order.status==='completed'});
+    var codDue=delivering.filter(function(order){return order.payment_method==='cod'&&order.payment_status!=='paid'}).reduce(function(sum,order){return sum+Number(order.total||0)},0);
+    return ph(esc(branchName),shipPageTitle(true),refreshBtn)+
+      '<div class="bento" style="margin-bottom:18px">'+
+        '<div class="plate s3"><div class="kpi"><span class="cap">Đơn chờ nhận</span><span class="num">'+available.length+'</span></div></div>'+
+        '<div class="plate s3 terra"><div class="kpi"><span class="cap">Đơn đang giao</span><span class="num">'+delivering.length+'</span></div></div>'+
+        '<div class="plate s3"><div class="kpi"><span class="cap">COD cần thu</span><span class="num" style="font-size:clamp(24px,3vw,42px)">'+money(codDue)+'</span></div></div>'+
+        '<div class="plate s3"><div class="kpi"><span class="cap">Đã hoàn thành</span><span class="num">'+completed.length+'</span></div></div>'+
+      '</div>'+
+      '<section class="plate" style="margin-bottom:18px"><div class="row" style="margin-bottom:4px"><h2 class="h3 grow">Đơn sẵn sàng giao</h2><span class="pill '+(available.length?'warn':'mute')+'">'+available.length+' đơn</span></div>'+
+        '<div class="ship-sub">Bấm <b>Nhận đơn</b> để bắt đầu giao. Đơn đã nhận sẽ chuyển sang mục <b>Đơn đang giao</b> và chỉ bạn mới xác nhận hoàn tất được.</div>'+
+        (available.length?'<div class="ship-grid">'+available.map(function(order){return deliveryOrderCard(order,true)}).join('')+'</div>':'<div class="empty">Chưa có đơn nào sẵn sàng giao. Đơn sẽ xuất hiện khi chi nhánh chuẩn bị xong.</div>')+
+      '</section>'+
+      '<section class="plate" style="margin-bottom:18px"><div class="row" style="margin-bottom:4px"><h2 class="h3 grow">Đơn đang giao</h2><span class="dim" style="font-size:12px">Tự động cập nhật mỗi 5 giây</span></div>'+
+        '<div class="ship-sub">Chỉ hiển thị các đơn bạn đã nhận. Bấm xác nhận sau khi giao xong cho khách.</div>'+
+        (delivering.length?'<div class="ship-grid">'+delivering.map(function(order){return deliveryOrderCard(order,false)}).join('')+'</div>':'<div class="empty">Bạn chưa nhận đơn nào đang giao.</div>')+
+      '</section>'+
+      '<section class="plate"><div class="row" style="margin-bottom:8px"><h2 class="h3 grow">Đã hoàn thành</h2><span class="pill ok">'+completed.length+' đơn</span></div>'+
+        (completed.length?completed.map(function(order){
+          return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+
+            '<div class="sub dim">'+esc(order.delivery_address)+' · '+esc(new Date(order.created_at).toLocaleString('vi-VN'))+'</div>'+
+            '<div class="sub">'+order.items.map(function(item){return esc(item.name)+' × '+item.quantity}).join(', ')+'</div></span>'+
+            '<span class="row" style="flex-wrap:nowrap;gap:8px">'+deliveryPayBadge(order)+'<b class="mono">'+money(order.total)+'</b></span></div>';
+        }).join(''):'<div class="empty">Chưa có đơn nào hoàn thành.</div>')+
+      '</section>';
+  }
+
+  var readyOrders=branchOrders.filter(function(order){return order.status==='ready'});
+  var deliveringOrders=branchOrders.filter(function(order){return order.status==='delivering'});
+  var completedOrders=branchOrders.filter(function(order){return order.status==='completed'});
+  var readyRows=readyOrders.length?readyOrders.map(function(order){
+    return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+
+      '<div class="sub dim">'+esc(order.delivery_address)+' · '+esc(order.recipient_phone)+'</div>'+
+      '<div class="sub">'+order.items.map(function(item){return esc(item.name)+' × '+item.quantity}).join(', ')+'</div></span>'+
+      '<span class="pill warn">Shipper đang nhận đơn</span></div>';
+  }).join(''):'<div class="empty">Chưa có đơn nào sẵn sàng giao.</div>';
+
+  return ph(esc(branchName),shipPageTitle(false),refreshBtn)+
+    '<div class="ship-hint">Đơn ở trạng thái <b>Sẵn sàng giao</b> hiển thị trạng thái <b>Shipper đang nhận đơn</b> cho tới khi shipper thuộc chi nhánh tự bấm <b>Nhận đơn</b> trong mục <b>Giao hàng</b>. Nhân viên/quản trị chi nhánh không phân công shipper; sau khi shipper nhận đơn, chỉ shipper xác nhận hoàn tất.</div>'+
+    '<section class="plate" style="margin-bottom:18px"><div class="row" style="margin-bottom:8px"><h2 class="h3 grow">Sẵn sàng giao — shipper đang nhận đơn</h2><span class="pill warn">'+readyOrders.length+' đơn</span></div>'+readyRows+'</section>'+
+    '<section class="plate" style="margin-bottom:18px"><div class="row" style="margin-bottom:8px"><h2 class="h3 grow">Đang giao</h2><span class="pill terra">'+deliveringOrders.length+' đơn</span></div>'+
+      (deliveringOrders.length?deliveringOrders.map(function(order){
+        return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+
+          '<div class="sub dim">'+esc(order.delivery_address)+' · '+esc(order.recipient_phone)+'</div>'+
+          '<div class="sub">Shipper: <b>'+esc(order.shipper_name||'Chưa rõ')+'</b>'+(order.shipper_phone?' · '+esc(order.shipper_phone):'')+' · '+esc(order.payment_method_label)+'</div></span>'+
+          '<span class="row" style="flex-wrap:nowrap"><b class="mono">'+money(order.total)+'</b><span class="pill mute">Chờ shipper xác nhận</span></span></div>';
+      }).join(''):'<div class="empty">Chưa có đơn nào đang giao.</div>')+
+    '</section>'+
+    '<section class="plate"><div class="row" style="margin-bottom:8px"><h2 class="h3 grow">Đã hoàn thành</h2><span class="pill ok">'+completedOrders.length+' đơn</span></div>'+
+      (completedOrders.length?completedOrders.map(function(order){
+        var confirmCod=order.payment_method==='cod'&&order.payment_status!=='paid'?'<button class="btn sm ghost" data-act="bcodpaid" data-no="'+esc(order.code)+'">Xác nhận đã thu COD</button>':'';
+        return '<div class="il" style="align-items:center;flex-wrap:wrap"><span><b class="mono">'+esc(order.code)+'</b> · '+esc(order.recipient_name)+'<div class="sub dim">'+esc(order.shipper_name||'')+' · '+esc(order.delivery_address)+'</div>'+(order.payment_method==='cod'&&order.payment_status!=='paid'?'<div class="sub">'+esc(order.payment_status_label)+'</div>':'')+'</span><span class="row" style="flex-wrap:nowrap"><b class="mono">'+money(order.total)+'</b>'+confirmCod+'</span></div>';
+      }).join(''):'<div class="empty">Chưa có đơn hoàn thành.</div>')+
+    '</section>';
 }};
-ACT.bassign=function(d){
-  var select=$('#shipper_'+d.no),shipperId=select&&select.value;
-  if(!shipperId){toast('Vui lòng chọn shipper trước khi giao đơn.');return}
-  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/assign-shipper/',{shipper_id:shipperId},'Đã giao đơn cho shipper.');
+ACT.bclaimship=function(d){
+  if(branchActionPending)return;
+  if(!isDeliveryRole()){toast('Chỉ tài khoản shipper mới được nhận đơn.');return}
+  branchAction('/api/branch/orders/'+encodeURIComponent(d.no)+'/claim-delivery/',undefined,'Đã nhận đơn — đơn chuyển sang Đang giao.');
+};
+
+/* ================= QUẢN LÝ THÀNH VIÊN CHI NHÁNH ================= */
+var branchMembers = [];
+var branchMembersStats = {};
+
+function loadBranchMembers() {
+  return branchRequest('/api/branch/members/', 'GET').then(function(payload) {
+    branchMembers = payload.members || [];
+    return branchMembers;
+  }).catch(function(error) {
+    branchMembers = [];
+    throw error;
+  });
+}
+
+function loadBranchMembersStats() {
+  return branchRequest('/api/branch/members/stats/', 'GET').then(function(payload) {
+    branchMembersStats = payload || {};
+    return branchMembersStats;
+  }).catch(function() {
+    branchMembersStats = { total: 0, active: 0, inactive: 0, branch_admin: 0, branch_staff: 0, delivery: 0 };
+  });
+}
+
+function hrSectionHead(title, sub, badge) {
+  return '<div class="hr-head"><div><h2 class="h3">' + title + '</h2><div class="hr-sub">' + sub + '</div></div>' + (badge || '') + '</div>';
+}
+
+/* ----- Component: KPI Cards ----- */
+function renderKpiCards() {
+  var stats = branchMembersStats;
+  var cards = [
+    { label: 'Tổng nhân viên', value: stats.total || 0, icon: 'user', cls: 'info' },
+    { label: 'Quản trị', value: stats.branch_admin || 0, icon: 'user', cls: 'primary' },
+    { label: 'Nhân viên', value: stats.branch_staff || 0, icon: 'user', cls: 'success' },
+    { label: 'Giao hàng', value: stats.delivery || 0, icon: 'truck', cls: 'warn' }
+  ];
+  return '<div class="kpi-row">' + cards.map(function(c) {
+    return '<div class="kpi-card' + (c.cls ? ' ' + c.cls : '') + '"><div class="kpi-icon" aria-hidden="true">' + ic(c.icon) + '</div><div class="kpi-value">' + c.value + '</div><div class="kpi-label">' + c.label + '</div></div>';
+  }).join('') + '</div>';
+}
+
+/* ----- Component: Bảng gộp Thành viên & Lương tháng ----- */
+function renderMemberActionButtons(m, currentUserId) {
+  if (!m || m._fromPayroll) return '';
+  var isAdmin = app.getAttribute('data-user-role') === 'branch_admin';
+  if (!isAdmin) return '';
+  var self = Number(m.id) === Number(currentUserId);
+  var isLastAdmin = m.role === 'branch_admin' && (branchMembersStats.branch_admin || 0) <= 1;
+  var canChangeRole = !self && !(isLastAdmin && m.role === 'branch_admin');
+  var canDelete = !self && !isLastAdmin;
+  var actions = [];
+  if (canChangeRole) {
+    actions.push('<button type="button" class="btn sm ghost" data-act="change-role" data-id="' + m.id + '" data-role="' + esc(m.role) + '" title="Đổi vai trò" aria-label="Đổi vai trò ' + esc(m.username) + '">' + ic('edit') + '</button>');
+  }
+  if (canDelete) {
+    actions.push('<button type="button" class="btn sm ghost danger" data-act="remove-member" data-id="' + m.id + '" title="Xóa nhân viên" aria-label="Xóa nhân viên ' + esc(m.username) + '">' + ic('trash') + '</button>');
+  }
+  return actions.join('');
+}
+
+function renderStaffTable() {
+  var currentUserId = parseInt(app.getAttribute('data-user-id') || '-1');
+  var period = ensurePayrollPeriod();
+  function num(v) { return parseFloat(v) || 0; }
+
+  // Ghép danh sách thành viên với bảng lương của kỳ đang chọn theo staff_id.
+  var payrollByStaff = {};
+  (branchPayrolls || []).forEach(function(p) {
+    if (p && p.staff_id != null) payrollByStaff[String(p.staff_id)] = p;
+  });
+  var mergedRows = [];
+  var seen = {};
+  (branchMembers || []).forEach(function(m) {
+    var key = String(m.id);
+    seen[key] = true;
+    mergedRows.push({ member: m, payroll: payrollByStaff[key] || null });
+  });
+  (branchPayrolls || []).forEach(function(p) {
+    var key = String(p.staff_id);
+    if (seen[key]) return;
+    seen[key] = true;
+    mergedRows.push({
+      member: {
+        id: p.staff_id, username: p.username || '', full_name: p.full_name || p.staff_name || p.username || '',
+        role: p.role || '', phone: '', email: '', is_active: true, _fromPayroll: true
+      },
+      payroll: p
+    });
+  });
+
+  var toolbar = renderPayrollToolbar(period);
+  if (!mergedRows.length) {
+    return '<section class="plate">' + toolbar +
+      '<div class="empty-state" style="border:0;box-shadow:none;padding:44px 20px"><div class="empty-icon">' + ic('user') + '</div><p>Chưa có thành viên nào trong chi nhánh.</p><button class="btn terra" data-act="open-add-modal">+ Thêm thành viên đầu tiên</button></div>' +
+    '</section>';
+  }
+
+  var rows = mergedRows.map(function(entry) {
+    var m = entry.member;
+    var active = m.is_active !== false;
+    var payroll = entry.payroll;
+
+    var roleBadgeClass = m.role === 'branch_admin' ? 'badge-primary' : (m.role === 'branch_staff' ? 'badge-success' : 'badge-info');
+    var roleBadge = '<span class="badge ' + roleBadgeClass + '">' + branchRoleBadgeHtml(m.role) + '</span>';
+    var statusBadge = active ? '<span class="badge badge-success">Hoạt động</span>' : '<span class="badge badge-danger">Tạm khóa</span>';
+
+    var displayName = m.full_name && m.full_name !== m.username ? esc(m.full_name) : esc(m.username || '—');
+    var metaParts = [];
+    if (m.username && m.full_name && m.full_name !== m.username) metaParts.push(esc(m.username));
+    if (m.email) metaParts.push(esc(m.email));
+    var metaLine = metaParts.length ? metaParts.join(' · ') : '—';
+    var avatarSource = m.full_name || m.username || '?';
+    var phone = m.phone ? esc(m.phone) : '—';
+
+    var salaryCells = '';
+    var salaryStatus = '';
+    var salaryActions = '';
+    if (!active) {
+      salaryCells = '<td class="tr mono dim">—</td><td class="tr mono dim">—</td><td class="tr mono dim">—</td><td class="tr mono dim">—</td>';
+      salaryStatus = '<span class="dim" style="font-size:12px">Không tính lương</span>';
+    } else {
+      if (!payroll) {
+        payroll = {
+          id: null, staff_id: m.id, username: m.username, full_name: m.full_name, role: m.role,
+          period: period, base_salary: '0', allowance: '0', deduction: '0', net_salary: '0',
+          status: 'pending', status_display: 'Chờ duyệt', notes: '', is_existing: false
+        };
+      }
+      var existing = !!(payroll.is_existing && payroll.id);
+      var status = existing ? (payroll.status || 'pending') : 'draft';
+      var statusPill = existing
+        ? '<span class="pill ' + payrollStatusClass(status) + '">' + esc(payroll.status_display || status) + '</span>'
+        : '<span class="pill warn">Chưa chốt</span>';
+      var noteLine = payroll.notes ? '<div class="sub" style="max-width:200px;white-space:normal;line-height:1.35;margin-top:3px">' + esc(payroll.notes) + '</div>' : '';
+      salaryCells = '<td class="tr mono">' + money(num(payroll.base_salary)) + '</td>' +
+        '<td class="tr mono">' + money(num(payroll.allowance)) + '</td>' +
+        '<td class="tr mono">' + money(num(payroll.deduction)) + '</td>' +
+        '<td class="tr mono"><b>' + money(num(payroll.net_salary)) + '</b></td>';
+      salaryStatus = statusPill + noteLine;
+      salaryActions = payrollStatusActions(payroll);
+    }
+
+    var memberActions = renderMemberActionButtons(m, currentUserId);
+    var actionParts = [];
+    if (salaryActions) actionParts.push(salaryActions);
+    if (memberActions) actionParts.push(memberActions);
+    var actionHtml = actionParts.length
+      ? '<div class="hr-actions">' + actionParts.join('<span class="hr-action-sep" aria-hidden="true"></span>') + '</div>'
+      : '<span class="dim">—</span>';
+
+    return '<tr data-id="' + m.id + '">' +
+      '<td class="col-user">' +
+        '<div class="user-cell">' +
+          '<div class="user-avatar">' + esc(avatarSource.charAt(0).toUpperCase()) + '</div>' +
+          '<div class="user-info">' +
+            '<div class="user-name">' + displayName + '</div>' +
+            '<div class="user-meta">' + metaLine + '</div>' +
+          '</div>' +
+        '</div>' +
+      '</td>' +
+      '<td class="col-role">' + roleBadge + '</td>' +
+      '<td class="col-phone">' + phone + '</td>' +
+      '<td class="col-status">' + statusBadge + '</td>' +
+      salaryCells +
+      '<td class="col-paystatus">' + salaryStatus + '</td>' +
+      '<td class="col-actions">' + actionHtml + '</td>' +
+    '</tr>';
+  }).join('');
+
+  return '<section class="plate">' +
+    toolbar +
+    '<div class="table-wrap hr-table-wrap">' +
+      '<table class="tbl hr-table hr-payroll-table" role="grid">' +
+        '<thead>' +
+          '<tr>' +
+            '<th scope="col">Nhân viên</th>' +
+            '<th scope="col">Vai trò</th>' +
+            '<th scope="col">Số điện thoại</th>' +
+            '<th scope="col">Trạng thái</th>' +
+            '<th scope="col" class="tr">Lương cơ bản</th>' +
+            '<th scope="col" class="tr">Phụ cấp/thưởng</th>' +
+            '<th scope="col" class="tr">Khấu trừ</th>' +
+            '<th scope="col" class="tr">Thực lĩnh</th>' +
+            '<th scope="col" class="col-paystatus">Trạng thái lương / Ghi chú</th>' +
+            '<th scope="col" class="col-actions">Thao tác</th>' +
+          '</tr>' +
+        '</thead>' +
+        '<tbody>' + rows + '</tbody>' +
+      '</table>' +
+    '</div>' +
+  '</section>';
+}
+
+/* ----- Component: Add Staff Modal ----- */
+function renderAddStaffModal() {
+  return '<div class="modal-overlay" id="add-staff-modal" role="dialog" aria-modal="true" aria-labelledby="add-staff-title" hidden>' +
+    '<div class="modal">' +
+      '<div class="modal-header">' +
+        '<h2 id="add-staff-title">Thêm thành viên mới</h2>' +
+        '<button class="modal-close" data-act="close-add-modal" aria-label="Đóng">' + ic('x') + '</button>' +
+      '</div>' +
+      '<form id="add-staff-form" class="modal-body" novalidate>' +
+        '<div class="form-row">' +
+          '<div class="form-group">' +
+            '<label for="add-username">Tên đăng nhập <span class="req">*</span></label>' +
+            '<input type="text" id="add-username" name="username" class="in" required autocomplete="username" placeholder="vd: nguyenvana">' +
+            '<span class="form-error" id="err-username"></span>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="add-fullname">Họ tên <span class="req">*</span></label>' +
+            '<input type="text" id="add-fullname" name="full_name" class="in" required autocomplete="name" placeholder="Nguyễn Văn A">' +
+            '<span class="form-error" id="err-fullname"></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="form-group">' +
+            '<label for="add-role">Vai trò <span class="req">*</span></label>' +
+            '<select id="add-role" name="role" class="in" required>' +
+              '<option value="">Chọn vai trò</option>' +
+              '<option value="branch_staff">Nhân viên chi nhánh</option>' +
+              '<option value="delivery">Nhân viên giao hàng</option>' +
+              '<option value="branch_admin">Quản trị chi nhánh</option>' +
+            '</select>' +
+            '<span class="form-error" id="err-role"></span>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="add-phone">Số điện thoại</label>' +
+            '<input type="tel" id="add-phone" name="phone" class="in" autocomplete="tel" placeholder="0901234567">' +
+            '<span class="form-error" id="err-phone"></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="form-group">' +
+            '<label for="add-email">Email</label>' +
+            '<input type="email" id="add-email" name="email" class="in" autocomplete="email" placeholder="email@domain.com">' +
+            '<span class="form-error" id="err-email"></span>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="add-password">Mật khẩu tạm</label>' +
+            '<input type="password" id="add-password" name="password" class="in" autocomplete="new-password" placeholder="Ít nhất 6 ký tự">' +
+            '<span class="form-hint">Để trống để hệ thống tự sinh mật khẩu (hiển thị một lần sau khi tạo)</span>' +
+            '<span class="form-error" id="err-password"></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-note">Tài khoản mới sẽ được gán vào chi nhánh hiện tại và đăng nhập tại cổng nội bộ <strong>/login/</strong>.</div>' +
+      '</form>' +
+      '<div class="modal-footer">' +
+        '<button type="button" class="btn ghost" data-act="close-add-modal">Hủy</button>' +
+        '<button type="button" class="btn terra" data-act="submit-add-staff" id="btn-submit-add">Lưu</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ----- Component: Add Staff Success Modal (thông tin đăng nhập một lần) ----- */
+function renderAddStaffResultModal() {
+  return '<div class="modal-overlay" id="add-staff-result-modal" role="dialog" aria-modal="true" aria-labelledby="add-staff-result-title" hidden>' +
+    '<div class="modal modal-sm">' +
+      '<div class="modal-header">' +
+        '<h2 id="add-staff-result-title">Đã tạo tài khoản</h2>' +
+        '<button class="modal-close" data-act="close-add-result-modal" aria-label="Đóng">' + ic('x') + '</button>' +
+      '</div>' +
+      '<div class="modal-body" id="add-staff-result-body"></div>' +
+      '<div class="modal-footer">' +
+        '<button type="button" class="btn terra" data-act="close-add-result-modal">Đã hiểu, đóng</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ----- Component: Change Role Modal ----- */
+function renderChangeRoleModal() {
+  return '<div class="modal-overlay" id="change-role-modal" role="dialog" aria-modal="true" aria-labelledby="change-role-title" hidden>' +
+    '<div class="modal modal-sm">' +
+      '<div class="modal-header">' +
+        '<h2 id="change-role-title">Đổi vai trò nhân viên</h2>' +
+        '<button class="modal-close" data-act="close-change-role-modal" aria-label="Đóng">' + ic('x') + '</button>' +
+      '</div>' +
+      '<form id="change-role-form" class="modal-body" novalidate>' +
+        '<input type="hidden" id="change-role-user-id" name="user_id">' +
+        '<div class="form-group">' +
+          '<label for="change-role-select">Vai trò mới <span class="req">*</span></label>' +
+          '<select id="change-role-select" name="role" class="in" required>' +
+            '<option value="branch_staff">Nhân viên chi nhánh</option>' +
+            '<option value="delivery">Nhân viên giao hàng</option>' +
+            '<option value="branch_admin">Quản trị chi nhánh</option>' +
+          '</select>' +
+          '<span class="form-error" id="err-change-role"></span>' +
+        '</div>' +
+        '<div class="form-note warn">Lưu ý: Không thể tự đổi vai trò mình, và không thể hạ cấp admin cuối cùng của chi nhánh.</div>' +
+      '</form>' +
+      '<div class="modal-footer">' +
+        '<button type="button" class="btn ghost" data-act="close-change-role-modal">Hủy</button>' +
+        '<button type="button" class="btn terra" data-act="submit-change-role" id="btn-submit-change-role">Lưu thay đổi</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ----- Main View: gộp Quản lý thành viên + Lương tháng ----- */
+V['b-hr'] = {
+  dj: ['/api/branch/members/ + /api/branch/payroll/', 'branch/hr.html', 'Nhân sự & lương chi nhánh'],
+  html: function() {
+    // Guard: chỉ branch_admin mới được quản lý nhân sự và lương
+    if (!isBranchAdminRole()) {
+      return branchAccessDenied('Nhân sự & lương chi nhánh', 'Chỉ quản trị chi nhánh (branch_admin) mới được phép truy cập trang nhân sự và lương tháng.');
+    }
+
+    var stats = branchMembersStats || {};
+    var memberBadge = '<span class="pill ' + ((stats.inactive || 0) > 0 ? 'warn' : 'ok') + '">' + (stats.active || 0) + '/' + (stats.total || 0) + ' đang hoạt động</span>';
+    var headerActions = '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+      '<button class="btn ghost" data-act="open-payroll-modal" id="btn-add-payroll">' + ic('cash') + '<span>Cấu hình lương</span></button>' +
+      '<button class="btn terra" data-act="open-add-modal" id="btn-add-staff">' + ic('plus') + '<span>Thêm nhân viên</span></button>' +
+    '</div>';
+
+    return ph('NHÂN SỰ & LƯƠNG', 'Đội ngũ và <span class="it">lương tháng</span>', headerActions) +
+      hrSectionHead(
+        'Thành viên & lương tháng',
+        'Mỗi dòng là một thành viên: thông tin tài khoản, vai trò, trạng thái và lương của kỳ đang chọn. Thêm, đổi vai trò hoặc khóa tài khoản sẽ đồng bộ ngay với bảng lương.',
+        memberBadge
+      ) +
+      renderKpiCards() +
+      renderPayrollKpiCards() +
+      renderStaffTable() +
+      renderAddStaffModal() +
+      renderAddStaffResultModal() +
+      renderChangeRoleModal() +
+      renderPayrollModal();
+  }
+};
+// Tương thích các đường dẫn hash cũ trước khi gộp tab (#b-members, #b-payroll).
+V['b-members'] = V['b-hr'];
+V['b-payroll'] = V['b-hr'];
+
+function branchReloadPayroll(){
+  var period = ensurePayrollPeriod();
+  return Promise.all([
+    loadBranchMembers().catch(function(error) { console.error('Lỗi tải thành viên:', error); }),
+    loadBranchMembersStats(),
+    loadBranchPayroll(period),
+    loadBranchPayrollStats(period)
+  ]);
+}
+
+function payrollStatusClass(status) {
+  return status === 'paid' ? 'ok' : (status === 'approved' ? 'terra' : (status === 'rejected' ? 'bad' : 'warn'));
+}
+
+function payrollStatusActions(payroll) {
+  if (!payroll || !payroll.is_existing || !payroll.id) {
+    return '<button class="btn sm ghost" data-act="open-payroll-modal" data-staff="' + esc(String(payroll ? payroll.staff_id : '')) + '" data-period="' + esc(String(payroll ? payroll.period : '')) + '">Chốt lương</button>';
+  }
+  var id = esc(String(payroll.id));
+  var buttons = [];
+  if (payroll.status === 'pending') {
+    buttons.push('<button class="btn sm terra" data-act="payroll-status" data-id="' + id + '" data-st="approved">Duyệt</button>');
+    buttons.push('<button class="btn sm ghost" data-act="payroll-status" data-id="' + id + '" data-st="rejected">Từ chối</button>');
+  } else if (payroll.status === 'approved') {
+    buttons.push('<button class="btn sm terra" data-act="payroll-status" data-id="' + id + '" data-st="paid">Đã trả</button>');
+    buttons.push('<button class="btn sm ghost" data-act="payroll-status" data-id="' + id + '" data-st="rejected">Từ chối</button>');
+  } else if (payroll.status === 'rejected') {
+    buttons.push('<button class="btn sm ghost" data-act="payroll-status" data-id="' + id + '" data-st="pending">Chờ duyệt lại</button>');
+  } else {
+    buttons.push('<span class="dim">Đã chốt</span>');
+  }
+  if (payroll.status === 'pending' || payroll.status === 'rejected') {
+    buttons.push('<button class="btn sm ghost" data-act="open-payroll-modal" data-staff="' + esc(String(payroll.staff_id)) + '" data-period="' + esc(String(payroll.period)) + '">Sửa</button>');
+  }
+  return '<span class="row" style="flex-wrap:wrap;gap:6px">' + buttons.join('') + '</span>';
+}
+
+function renderPayrollKpiCards() {
+  var stats = branchPayrollStats || {};
+  function num(v) { return parseFloat(v) || 0; }
+  var kpis = [
+    ['Quỹ lương đã tạo', money(num(stats.total_payroll_fund)), (stats.total_staff_with_payroll || 0) + ' bản ghi lương'],
+    ['Đã thanh toán', money(num(stats.paid_amount)), (stats.paid_count || 0) + ' nhân viên'],
+    ['Chờ duyệt', money(num(stats.pending_amount)), (stats.pending_count || 0) + ' nhân viên'],
+    ['Chưa chốt lương', (stats.staff_without_payroll || 0) + ' NV', 'Dự kiến ' + money(num(stats.potential_total_fund))]
+  ];
+  return '<div class="bento hr-payroll-kpis">' + kpis.map(function(kpi) {
+    return '<div class="plate s3"><div class="kpi"><span class="cap">' + kpi[0] + '</span><span class="num">' + kpi[1] + '</span><span class="dim" style="font-size:12px">' + kpi[2] + '</span></div></div>';
+  }).join('') + '</div>';
+}
+
+function renderPayrollToolbar(period) {
+  period = period || ensurePayrollPeriod();
+  var stats = branchPayrollStats || {};
+  var periodOptions = payrollPeriodOptions().map(function(value) {
+    return '<option value="' + value + '"' + (value === period ? ' selected' : '') + '>' + payrollPeriodLabel(value) + '</option>';
+  }).join('');
+  return '<div class="hr-payroll-toolbar">' +
+    '<label class="cap" for="payroll-period" style="margin:0">Kỳ lương</label>' +
+    '<select id="payroll-period" class="in" data-in="payrollperiod" aria-label="Kỳ lương">' + periodOptions + '</select>' +
+    '<button class="btn ghost sm" data-act="payroll-refresh">Làm mới</button>' +
+    '<a class="btn ghost sm" href="/api/branch/payroll/export/?period=' + encodeURIComponent(period) + '" download>' + ic('box') + 'Xuất CSV</a>' +
+    '<span class="grow"></span>' +
+    '<span class="dim" style="font-size:12px">' + (stats.paid_count || 0) + ' đã trả · ' + (stats.approved_count || 0) + ' đã duyệt · ' + (stats.rejected_count || 0) + ' từ chối</span>' +
+  '</div>';
+}
+
+/* ----- Actions ----- */
+ACT['open-add-modal'] = function() {
+  var modal = $('#add-staff-modal');
+  if (modal) {
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    // Focus first input
+    setTimeout(function() { $('#add-username')?.focus(); }, 50);
+  }
+};
+
+ACT['close-add-modal'] = function() {
+  var modal = $('#add-staff-modal');
+  if (modal) {
+    modal.hidden = true;
+    document.body.style.overflow = '';
+    // Reset form
+    var form = $('#add-staff-form');
+    if (form) form.reset();
+    // Clear errors
+    $$('.form-error', modal).forEach(function(el) { el.textContent = ''; });
+    $$('.in', modal).forEach(function(el) { el.classList.remove('error'); });
+  }
+};
+
+ACT['close-add-result-modal'] = function() {
+  var modal = $('#add-staff-result-modal');
+  if (modal) {
+    modal.hidden = true;
+    document.body.style.overflow = '';
+    var body = $('#add-staff-result-body');
+    if (body) body.innerHTML = '';
+  }
+};
+
+function showAddStaffResult(member, role, loginPassword, generated) {
+  var modal = $('#add-staff-result-modal');
+  var body = $('#add-staff-result-body');
+  if (!modal || !body) return;
+  var username = (member && member.username) || '';
+  var roleText = branchRoleLabel((member && member.role) || role);
+  var row = function(label, value) {
+    return '<div class="cred-row"><span class="cred-key">' + label + '</span><code class="cred-val">' + esc(String(value)) + '</code></div>';
+  };
+  body.innerHTML =
+    '<p class="ship-sub">Tài khoản <strong>' + esc(username) + '</strong> (' + esc(roleText) + ') đã sẵn sàng để đăng nhập.</p>' +
+    '<div class="cred-box">' +
+      row('Tên đăng nhập', username) +
+      row('Mật khẩu', loginPassword) +
+      row('Cổng đăng nhập', '/login/') +
+    '</div>' +
+    '<div class="form-note' + (generated ? ' warn' : '') + '">' +
+      (generated
+        ? 'Mật khẩu này do hệ thống tự sinh và chỉ hiển thị một lần. Hãy sao chép và gửi cho nhân viên.'
+        : 'Hãy gửi tài khoản và mật khẩu trên cho nhân viên.') +
+      ' Tài khoản nội bộ đăng nhập tại <strong>/login/</strong>, không đăng nhập ở trang khách hàng.' +
+    '</div>';
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  var closeBtn = modal.querySelector('.modal-close');
+  if (closeBtn) setTimeout(function() { closeBtn.focus(); }, 50);
+}
+
+ACT['open-payroll-modal'] = function(d) {
+  if (!isBranchAdminRole()) { toast('Chỉ quản trị chi nhánh mới được cấu hình lương.'); return; }
+  var modal = $('#payroll-modal');
+  if (!modal) return;
+  branchPayrollModalCache = {};
+  branchPayrollFormSeq++;
+  var presetPeriod = d && /^\d{4}-\d{2}$/.test(d.period || '') ? d.period : ensurePayrollPeriod();
+  var presetStaff = d && d.staff ? String(d.staff) : '';
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  var periodSelect = $('#payroll-period-modal');
+  var staffSelect = $('#payroll-staff');
+  populatePayrollPeriodOptions(periodSelect, presetPeriod);
+  populatePayrollStaffOptions(presetStaff);
+  if (staffSelect) staffSelect.onchange = function() { prefillPayrollForm(); };
+  if (periodSelect) periodSelect.onchange = function() { prefillPayrollForm(); };
+  var ready = branchMembers.length ? Promise.resolve() : loadBranchMembers().catch(function(error) { console.error('Lỗi tải thành viên:', error); });
+  ready.then(function() {
+    populatePayrollStaffOptions(presetStaff);
+    prefillPayrollForm();
+    setTimeout(function() { if (periodSelect && document.body.contains(periodSelect)) periodSelect.focus(); }, 30);
+  });
+};
+
+ACT['close-payroll-modal'] = function() {
+  branchPayrollFormSeq++;
+  var modal = $('#payroll-modal');
+  if (modal) modal.hidden = true;
+  document.body.style.overflow = '';
+  var form = $('#payroll-form');
+  if (form) form.reset();
+  var saveBtn = $('#btn-payroll-save');
+  if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Lưu cấu hình'; }
+};
+
+ACT['payroll-save'] = function() {
+  if (!isBranchAdminRole()) { toast('Chỉ quản trị chi nhánh mới được cấu hình lương.'); return; }
+  var saveBtn = $('#btn-payroll-save');
+  if (saveBtn && saveBtn.disabled) { toast('Bản ghi lương đã chốt, không thể chỉnh sửa.'); return; }
+  var period = selectedPayrollModalPeriod();
+  var staffId = selectedPayrollStaffId();
+  var base = Math.round(Number($('#payroll-base').value));
+  var allowance = Math.round(Number($('#payroll-allowance').value));
+  var deduction = Math.round(Number($('#payroll-deduction').value));
+  var notes = ($('#payroll-notes').value || '').trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) { toast('Vui lòng chọn tháng lương hợp lệ.'); return; }
+  if (!staffId) { toast('Vui lòng chọn nhân viên.'); return; }
+  if (!isFinite(base) || !isFinite(allowance) || !isFinite(deduction) || base < 0 || allowance < 0 || deduction < 0) { toast('Lương cơ bản, phụ cấp và khấu trừ phải là số nguyên không âm.'); return; }
+  if (deduction > base + allowance) { toast('Khấu trừ không được lớn hơn tổng lương cơ bản và phụ cấp.'); return; }
+  if (notes.length > 500) { toast('Ghi chú tối đa 500 ký tự.'); return; }
+  var payload = { staff_id: Number(staffId), period: period, base_salary: base, allowance: allowance, deduction: deduction, notes: notes };
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Đang lưu...'; }
+  branchRequest('/api/branch/payroll/upsert/', 'POST', payload).then(function(res) {
+    var payroll = (res && res.payroll) || {};
+    toast('Đã ' + (res && res.created ? 'tạo' : 'cập nhật') + ' lương ' + (payroll.period_display || period) + ' cho ' + (payroll.full_name || payroll.username || 'nhân viên') + '.');
+    S.payrollPeriod = period;
+    ACT['close-payroll-modal']();
+    return branchReloadPayroll().then(function() { render(); });
+  }).catch(function(error) {
+    toast(error.message || 'Không thể lưu cấu hình lương.');
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Lưu cấu hình'; }
+  });
+};
+
+ACT['payroll-status'] = function(d) {
+  if (!isBranchAdminRole()) { toast('Chỉ quản trị chi nhánh mới được đổi trạng thái lương.'); return; }
+  var id = d.id;
+  var next = d.st;
+  var payroll = (branchPayrolls || []).filter(function(p) { return String(p.id) === String(id); })[0];
+  if (!payroll) { toast('Không tìm thấy bản ghi lương.'); return; }
+  var labels = { approved: 'duyệt', paid: 'xác nhận đã thanh toán', rejected: 'từ chối', pending: 'chuyển lại chờ duyệt' };
+  var verb = labels[next] || 'đổi trạng thái';
+  if (!confirm('Bạn chắc chắn muốn ' + verb + ' lương ' + (payroll.period_display || '') + ' của ' + (payroll.full_name || payroll.username) + ' (' + money(parseFloat(payroll.net_salary) || 0) + ')?')) return;
+  branchRequest('/api/branch/payroll/' + encodeURIComponent(id) + '/status/', 'PATCH', { status: next }).then(function(res) {
+    var updated = (res && res.payroll) || {};
+    toast('Đã chuyển trạng thái lương sang ' + (updated.status_display || next) + '.');
+    return branchReloadPayroll().then(function() { render(); });
+  }).catch(function(error) {
+    toast(error.message || 'Không thể đổi trạng thái lương.');
+  });
+};
+
+INP.payrollperiod = function(v) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v || '')) return;
+  S.payrollPeriod = v;
+  branchPayrolls = [];
+  branchPayrollStats = {};
+  var period = v;
+  Promise.all([loadBranchPayroll(period), loadBranchPayrollStats(period)]).then(function() {
+    if (S.payrollPeriod === period) render();
+  });
+};
+
+ACT['payroll-refresh'] = function() {
+  if (!isBranchAdminRole()) { toast('Chỉ quản trị chi nhánh mới được xem lương.'); return; }
+  branchReloadPayroll().then(function() { render(); });
+};
+
+ACT['submit-add-staff'] = function() {
+  var form = $('#add-staff-form');
+  var btn = $('#btn-submit-add');
+  var username = $('#add-username').value.trim();
+  var fullName = $('#add-fullname').value.trim();
+  var role = $('#add-role').value;
+  var phone = $('#add-phone').value.trim();
+  var email = $('#add-email').value.trim();
+  var password = $('#add-password').value;
+
+  // Client-side validation
+  var hasError = false;
+  function showError(fieldId, msg) {
+    var el = $('#' + fieldId);
+    var errEl = $('#err-' + fieldId.replace('add-', ''));
+    if (el) el.classList.add('error');
+    if (errEl) errEl.textContent = msg;
+    hasError = true;
+  }
+  function clearError(fieldId) {
+    var el = $('#' + fieldId);
+    var errEl = $('#err-' + fieldId.replace('add-', ''));
+    if (el) el.classList.remove('error');
+    if (errEl) errEl.textContent = '';
+  }
+
+  ['add-username', 'add-fullname', 'add-role', 'add-phone', 'add-email', 'add-password'].forEach(clearError);
+
+  if (!username) showError('add-username', 'Vui lòng nhập tên đăng nhập');
+  else if (username.length < 3) showError('add-username', 'Tên đăng nhập tối thiểu 3 ký tự');
+
+  if (!fullName) showError('add-fullname', 'Vui lòng nhập họ tên');
+
+  if (!role) showError('add-role', 'Vui lòng chọn vai trò');
+
+  if (phone && !/^[0-9]{10,11}$/.test(phone)) showError('add-phone', 'Số điện thoại không hợp lệ (10-11 số)');
+
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) showError('add-email', 'Email không hợp lệ');
+
+  if (password && password.length < 6) showError('add-password', 'Mật khẩu tối thiểu 6 ký tự');
+  else if (password.length > 128) showError('add-password', 'Mật khẩu tối đa 128 ký tự');
+
+  if (hasError) return;
+
+  // Loading state
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Đang lưu...';
+
+  var payload = {
+    username: username,
+    full_name: fullName,
+    role: role,
+    phone: phone || null,
+    email: email || null,
+    password: password || null
+  };
+
+  branchRequest('/api/branch/members/add/', 'POST', payload).then(function(res) {
+    var member = (res && res.member) || {};
+    var generated = !!(res && res.generated_password);
+    var loginPassword = (res && res.temporary_password) || password;
+    toast('Đã thêm thành viên ' + (member.username || username) + ' (' + branchRoleLabel(member.role || role) + ').');
+    ACT['close-add-modal']();
+    btn.disabled = false;
+    btn.innerHTML = 'Lưu';
+    // Tải lại danh sách, thống kê và bảng lương rồi mới render + mở hộp thông
+    // tin đăng nhập (render dựng lại DOM nên modal phải được mở sau render).
+    return branchReloadPayroll().then(function() {
+      render();
+      showAddStaffResult(member, role, loginPassword, generated);
+    });
+  }).catch(function(e) {
+    toast(e.message || 'Không thể thêm thành viên.');
+    btn.disabled = false;
+    btn.innerHTML = 'Lưu';
+  });
+};
+
+ACT['change-role'] = function(d) {
+  var modal = $('#change-role-modal');
+  var select = $('#change-role-select');
+  var userId = d.id;
+  var currentRole = d.role;
+
+  if (modal && select) {
+    $('#change-role-user-id').value = userId;
+    select.value = currentRole;
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    setTimeout(function() { select.focus(); }, 50);
+  }
+};
+
+ACT['close-change-role-modal'] = function() {
+  var modal = $('#change-role-modal');
+  if (modal) {
+    modal.hidden = true;
+    document.body.style.overflow = '';
+    $('#err-change-role').textContent = '';
+    $('#change-role-select').classList.remove('error');
+  }
+};
+
+ACT['submit-change-role'] = function() {
+  var userId = $('#change-role-user-id').value;
+  var newRole = $('#change-role-select').value;
+  var btn = $('#btn-submit-change-role');
+
+  if (!userId || !newRole) return;
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Đang lưu...';
+
+  branchRequest('/api/branch/members/' + userId + '/change-role/', 'PATCH', { role: newRole }).then(function(res) {
+    toast('Đã đổi vai trò thành ' + esc(branchRoleLabel(res.member.role)) + '.');
+    ACT['close-change-role-modal']();
+    return branchReloadPayroll();
+  }).then(function() {
+    render();
+  }).catch(function(e) {
+    var err = e.message || 'Không thể đổi vai trò.';
+    toast(err);
+    $('#err-change-role').textContent = err;
+    $('#change-role-select').classList.add('error');
+  }).then(function() {
+    btn.disabled = false;
+    btn.innerHTML = 'Lưu thay đổi';
+  });
+};
+
+ACT['remove-member'] = function(d) {
+  if (app.getAttribute('data-user-role') !== 'branch_admin') return;
+  var member = branchMembers.filter(function(m) { return m.id == d.id })[0];
+  if (!member) { toast('Không tìm thấy thành viên.'); return }
+
+  var currentUserId = parseInt(app.getAttribute('data-user-id') || '-1');
+  if (member.id === currentUserId) { toast('Không thể xóa chính mình.'); return }
+
+  var isLastAdmin = member.role === 'branch_admin' && branchMembersStats.branch_admin <= 1;
+  if (isLastAdmin) { toast('Không thể xóa admin cuối cùng của chi nhánh.'); return }
+
+  if (!confirm('Bạn chắc chắn muốn xóa ' + esc(member.username) + ' khỏi chi nhánh? Tài khoản sẽ bị khóa.')) return;
+
+  branchRequest('/api/branch/members/' + d.id + '/remove/', 'DELETE').then(function() {
+    toast('Đã xóa thành viên ' + esc(member.username) + '.');
+    return branchReloadPayroll();
+  }).then(function() {
+    render();
+  }).catch(function(e) {
+    toast(e.message || 'Không thể xóa thành viên.');
+  });
 };
 
 /* ================= QUẢN LÝ ĐƠN TẠI BÀN ================= */
 V['b-dine-in']={dj:['/api/branch/dine-in-orders/','branch/dinein.html','Đơn tại bàn'],html:function(){
+  if(!canManageBranchOps())return branchAccessDenied('Đơn tại bàn','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép xử lý đơn tại bàn.');
   var counts = { all: branchDineInOrders.length, serving: 0, served: 0, completed: 0, cancelled: 0 };
   branchDineInOrders.forEach(function(o) {
       if (o.status === 'pending' || o.status === 'preparing') counts.serving++;
@@ -1186,6 +2505,7 @@ ACT['dine-status']=function(d){
 
 /* ================= QUẢN LÝ BÀN ================= */
 V['b-tables']={dj:['/api/branch/tables/','branch/tables.html','Quản lý bàn'],html:function(){
+  if(!canManageBranchOps())return branchAccessDenied('Quản lý bàn','Chỉ quản trị chi nhánh và nhân viên chi nhánh mới được phép quản lý bàn.');
   var list = branchTables.map(function(t){
     var activeOrders = branchDineInOrders.filter(function(o){ return o.table_name === t.name && ['pending','preparing','served'].indexOf(o.status) > -1; });
     var isOccupied = t.status === 'occupied' || activeOrders.length > 0;
@@ -1549,17 +2869,229 @@ function handleDineInPaymentReturn() {
   checkPayment(0);
 }
 
-// KHỞI ĐỘNG: Load tất cả dữ liệu cùng lúc
-Promise.all([
-  loadBranchOrders(), 
-  loadBranchIngredients(), 
-  loadBranchHistory(),
-  loadBranchTables(),
-  loadDineInOrders(),
-  loadPurchaseHistory(),
-  loadBranchProductsAvailability() // Thêm hàm load trạng thái món
-]).then(function(){
-  initApp();
-  branchUIReady=true;
-  handleDineInPaymentReturn();
-});
+/* ----- Payroll Helper Functions ----- */
+function pad2(value) { return (value < 10 ? '0' : '') + value; }
+function currentPeriodValue() { var d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1); }
+function isValidPayrollPeriod(value) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value || '')); }
+function ensurePayrollPeriod() {
+  if (!isValidPayrollPeriod(S.payrollPeriod)) S.payrollPeriod = currentPeriodValue();
+  return S.payrollPeriod;
+}
+function payrollPeriodLabel(period) {
+  var match = /^(\d{4})-(\d{2})$/.exec(period || '');
+  return match ? ('Tháng ' + match[2] + ' ' + match[1]) : (period || '');
+}
+function payrollPeriodOptions() {
+  var today = new Date();
+  var options = [];
+  for (var i = 0; i < 24; i++) {
+    var d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    options.push(d.getFullYear() + '-' + pad2(d.getMonth() + 1));
+  }
+  var selected = ensurePayrollPeriod();
+  if (options.indexOf(selected) === -1) {
+    options.push(selected);
+    options.sort().reverse();
+  }
+  return options;
+}
+function fetchBranchPayroll(period) {
+  var target = period || ensurePayrollPeriod();
+  return branchRequest('/api/branch/payroll/?period=' + encodeURIComponent(target), 'GET').then(function(payload) {
+    return { period: target, payrolls: Array.isArray(payload && payload.payrolls) ? payload.payrolls : [] };
+  });
+}
+function loadBranchPayroll(period) {
+  var target = period || ensurePayrollPeriod();
+  return fetchBranchPayroll(target).then(function(result) {
+    if (target === ensurePayrollPeriod()) branchPayrolls = result.payrolls;
+    return result;
+  }).catch(function(error) {
+    console.error('Lỗi tải bảng lương:', error);
+    if (target === ensurePayrollPeriod()) branchPayrolls = [];
+    return null;
+  });
+}
+function loadBranchPayrollStats(period) {
+  var target = period || ensurePayrollPeriod();
+  return branchRequest('/api/branch/payroll/stats/?period=' + encodeURIComponent(target), 'GET').then(function(payload) {
+    if (target === ensurePayrollPeriod()) branchPayrollStats = payload || {};
+    return payload;
+  }).catch(function(error) {
+    console.error('Lỗi tải thống kê lương:', error);
+    if (target === ensurePayrollPeriod()) branchPayrollStats = {};
+    return null;
+  });
+}
+
+function populatePayrollPeriodOptions(select, selected) {
+  if (!select) return;
+  var period = isValidPayrollPeriod(selected) ? selected : ensurePayrollPeriod();
+  var options = payrollPeriodOptions();
+  if (options.indexOf(period) === -1) {
+    options.push(period);
+    options.sort().reverse();
+  }
+  select.innerHTML = options.map(function(value) {
+    return '<option value="' + value + '"' + (value === period ? ' selected' : '') + '>' + payrollPeriodLabel(value) + '</option>';
+  }).join('');
+  select.value = period;
+}
+
+function populatePayrollStaffOptions(selectedId) {
+  var select = document.getElementById('payroll-staff');
+  if (!select) return;
+  var current = selectedId != null && selectedId !== '' ? String(selectedId) : String(select.value || '');
+  var members = (branchMembers || []).filter(function(m) { return m && m.is_active; });
+  select.innerHTML = '<option value="">Chọn nhân viên</option>' + members.map(function(m) {
+    var name = m.full_name || m.username || '';
+    var label = name + (m.username && m.username !== name ? ' (' + m.username + ')' : '') + (m.role ? ' · ' + branchRoleLabel(m.role) : '');
+    return '<option value="' + esc(String(m.id)) + '"' + (String(m.id) === current ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }).join('');
+  select.value = current;
+  if (select.selectedIndex === -1) select.value = '';
+}
+
+function selectedPayrollModalPeriod() { var el = document.getElementById('payroll-period-modal'); return el ? el.value : ''; }
+function selectedPayrollStaffId() { var el = document.getElementById('payroll-staff'); return el ? el.value : ''; }
+
+function updatePayrollModalNote(html) {
+  var note = document.getElementById('payroll-modal-note');
+  if (note) note.innerHTML = html || '';
+}
+
+function applyPayrollFormRecord(record) {
+  var baseEl = document.getElementById('payroll-base');
+  var allowEl = document.getElementById('payroll-allowance');
+  var dedEl = document.getElementById('payroll-deduction');
+  var notesEl = document.getElementById('payroll-notes');
+  var saveBtn = document.getElementById('btn-payroll-save');
+  var locked = !!(record && (record.status === 'approved' || record.status === 'paid'));
+  if (baseEl) baseEl.value = record ? Math.round(Number(record.base_salary) || 0) : 0;
+  if (allowEl) allowEl.value = record ? Math.round(Number(record.allowance) || 0) : 0;
+  if (dedEl) dedEl.value = record ? Math.round(Number(record.deduction) || 0) : 0;
+  if (notesEl) notesEl.value = record ? (record.notes || '') : '';
+  [baseEl, allowEl, dedEl, notesEl].forEach(function(el) { if (el) el.disabled = locked; });
+  if (saveBtn) {
+    saveBtn.disabled = locked;
+    saveBtn.textContent = locked ? 'Đã chốt - không thể sửa' : 'Lưu cấu hình';
+  }
+  if (locked) {
+    updatePayrollModalNote('<span class="dim">Bản ghi tháng này đang ở trạng thái <b>' + esc(record.status_display || record.status) + '</b> nên không thể chỉnh sửa. ' + (record.status === 'approved' ? 'Hãy dùng nút "Đã trả" hoặc "Từ chối" ở bảng lương.' : '') + '</span>');
+  } else if (record && record.is_existing) {
+    updatePayrollModalNote('<span class="dim">Đang chỉnh sửa bản ghi hiện có (' + esc(record.status_display || 'Chờ duyệt') + '). Lưu thay đổi sẽ giữ nguyên trạng thái duyệt.</span>');
+  } else if (record) {
+    updatePayrollModalNote('<span class="dim">Nhân viên chưa có bản ghi lương tháng này — lưu để tạo mới ở trạng thái Chờ duyệt.</span>');
+  }
+}
+
+function prefillPayrollForm() {
+  var period = selectedPayrollModalPeriod();
+  var staffId = String(selectedPayrollStaffId() || '');
+  if (!staffId) {
+    applyPayrollFormRecord(null);
+    updatePayrollModalNote('<span class="dim">Chọn nhân viên để điền dữ liệu lương.</span>');
+    return;
+  }
+  var seq = ++branchPayrollFormSeq;
+  function useRows(rows) {
+    if (seq !== branchPayrollFormSeq) return;
+    var record = null;
+    (rows || []).forEach(function(row) { if (String(row.staff_id) === staffId) record = row; });
+    applyPayrollFormRecord(record);
+  }
+  if (period === ensurePayrollPeriod()) { useRows(branchPayrolls); return; }
+  if (branchPayrollModalCache[period]) { useRows(branchPayrollModalCache[period]); return; }
+  updatePayrollModalNote('<span class="dim">Đang tải dữ liệu lương...</span>');
+  fetchBranchPayroll(period).then(function(result) {
+    branchPayrollModalCache[period] = result.payrolls;
+    useRows(result.payrolls);
+  }).catch(function(error) {
+    if (seq !== branchPayrollFormSeq) return;
+    applyPayrollFormRecord(null);
+    updatePayrollModalNote('<span class="dim">' + esc(error.message || 'Không thể tải dữ liệu lương của kỳ này.') + '</span>');
+  });
+}
+
+/* ----- Component: Payroll Modal ----- */
+function renderPayrollModal() {
+  return '<div class="modal-overlay" id="payroll-modal" role="dialog" aria-modal="true" aria-labelledby="payroll-modal-title" hidden>' +
+    '<div class="modal modal-lg">' +
+      '<div class="modal-header">' +
+        '<h2 id="payroll-modal-title">Cấu hình lương tháng</h2>' +
+        '<button type="button" class="modal-close" data-act="close-payroll-modal" aria-label="Đóng">' + ic('x') + '</button>' +
+      '</div>' +
+      '<form id="payroll-form" class="modal-body" novalidate>' +
+        '<div class="form-row">' +
+          '<div class="form-group">' +
+            '<label for="payroll-period-modal">Tháng lương <span class="req">*</span></label>' +
+            '<select id="payroll-period-modal" name="period" class="in" required></select>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="payroll-staff">Nhân viên <span class="req">*</span></label>' +
+            '<select id="payroll-staff" name="staff_id" class="in" required><option value="">Chọn nhân viên</option></select>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="form-group">' +
+            '<label for="payroll-base">Lương cơ bản</label>' +
+            '<input type="number" id="payroll-base" name="base_salary" class="in" value="0" min="0" step="1">' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="payroll-allowance">Phụ cấp/thưởng</label>' +
+            '<input type="number" id="payroll-allowance" name="allowance" class="in" value="0" min="0" step="1">' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label for="payroll-deduction">Khấu trừ</label>' +
+            '<input type="number" id="payroll-deduction" name="deduction" class="in" value="0" min="0" step="1">' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-group" style="margin-top:8px">' +
+          '<label for="payroll-notes">Ghi chú</label>' +
+          '<input type="text" id="payroll-notes" name="notes" class="in" maxlength="500" placeholder="Tối đa 500 ký tự">' +
+        '</div>' +
+        '<div class="form-note" id="payroll-modal-note" style="margin-top:10px"></div>' +
+      '</form>' +
+      '<div class="modal-footer">' +
+        '<button type="button" class="btn ghost" data-act="close-payroll-modal">Hủy</button>' +
+        '<button type="button" class="btn terra" data-act="payroll-save" id="btn-payroll-save">Lưu cấu hình</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ================= KHỞI ĐỘNG ================= */
+function startBranchApp() {
+  var tasks = [loadBranchOrders()];
+  if (canManageBranchOps()) {
+    ensurePayrollPeriod();
+    tasks.push(
+      loadBranchIngredients(),
+      loadBranchHistory(),
+      loadBranchTables(),
+      loadDineInOrders(),
+      loadPurchaseHistory(),
+      loadBranchProductsAvailability(),
+      loadBranchFinanceReport({renderAfter:false})
+    );
+  }
+  if (isBranchAdminRole()) {
+    ensurePayrollPeriod();
+    tasks.push(
+      loadBranchMembers().catch(function(error) { console.error('Lỗi tải thành viên:', error); }),
+      loadBranchMembersStats(),
+      loadBranchPayroll(),
+      loadBranchPayrollStats()
+    );
+  }
+  return Promise.all(tasks.map(function(task) {
+    return Promise.resolve(task).catch(function(error) { console.error('Lỗi tải dữ liệu chi nhánh:', error); });
+  })).then(function() {
+    branchUIReady = true;
+    if (isDeliveryRole()) PAGE_HOME = 'b-ship';
+    initApp();
+    handleDineInPaymentReturn();
+  });
+}
+
+startBranchApp();

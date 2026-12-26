@@ -63,7 +63,7 @@ function setProductCatalog(products){
 var S={key:PAGE_HOME,par:null,dev:false,cart:[],maxP:0,sort:'name',addr:null,q:'',cat:'all',onlyAvail:false,
  co:{name:'',phone:'',email:'',note:'',pay:'cod'},dq:1,spice:2,dnote:'',accTab:'profile',
  br:null,bq:'',bst:'all',bpay:'all',bsel:null,bmq:'',binvQ:'',
- aSel:null,aq:'',aBr:'all',aSt:'all',aPay:'all',aLayer:null,aPc:'all',aUr:'all',auq:'',apq:'',aRange:'7',
+ aSel:null,aq:'',aBr:'all',aSt:'all',aPay:'all',aLayer:null,aPc:'all',aUr:'all',auq:'',apq:'',aRange:'7',aStatsDays:'7',aPayEditId:null,
  saved:[],defAddr:null};
 
 /* ================= ENGINE ================= */

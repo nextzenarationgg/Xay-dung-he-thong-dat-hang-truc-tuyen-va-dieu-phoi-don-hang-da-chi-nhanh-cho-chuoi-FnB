@@ -90,14 +90,17 @@
                     <span>{{ error }}</span>
                 </div>
                 {% endif %}
+                {% if account_hint_url %}
+                <p class="login-switch"><a href="{{ account_hint_url }}">{{ account_hint_label }} →</a></p>
+                {% endif %}
 
                 <form class="login-form" method="post">
                     {% csrf_token %}
                     <div class="field-group">
-                        <label for="username">Tên đăng nhập</label>
+                        <label for="username">Tên đăng nhập hoặc email</label>
                         <div class="input-wrap">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.4 3.1-5.2 7-5.2s6.4 1.8 7 5.2"/></svg>
-                            <input type="text" id="username" name="username" placeholder="Nhập tên đăng nhập" autocomplete="username" required>
+                            <input type="text" id="username" name="username" placeholder="Nhập tên đăng nhập hoặc email (vd: ban@gmail.com)" autocomplete="username" required>
                         </div>
                     </div>
 
@@ -118,7 +121,7 @@
 
                 <div class="login-note">
                     <span class="note-mark" aria-hidden="true">✳</span>
-                    <p>Chỉ dành cho tài khoản nhân viên và quản trị viên.</p>
+                    <p>Chỉ dành cho tài khoản nhân viên và quản trị viên — đăng nhập bằng tên đăng nhập hoặc email (kể cả Gmail). Khách hàng <a href="{% url 'customer_signin_signup' %}">đăng nhập tại đây</a>.</p>
                 </div>
             </div>
 

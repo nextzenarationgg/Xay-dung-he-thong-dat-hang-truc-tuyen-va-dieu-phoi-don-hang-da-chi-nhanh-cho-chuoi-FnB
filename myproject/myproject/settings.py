@@ -22,15 +22,23 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-+@=pbm7w6p8fv_moyi9dt!0w6on(k8+6$yfbc1h60v5yanif!t'
+SECRET_KEY = os.environ.get(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-+@=pbm7w6p8fv_moyi9dt!0w6on(k8+6$yfbc1h60v5yanif!t',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', 'true').strip().lower() in (
+    '1', 'true', 'yes', 'on',
+)
 
 ALLOWED_HOSTS = [
-    'xay-dung-he-thong-dat-hang-truc-tuyen-va.onrender.com',
-    'localhost',
-    '127.0.0.1',
+    host.strip()
+    for host in os.environ.get(
+        'DJANGO_ALLOWED_HOSTS',
+        'xay-dung-he-thong-dat-hang-truc-tuyen-va.onrender.com,localhost,127.0.0.1',
+    ).split(',')
+    if host.strip()
 ]
 
 
@@ -131,7 +139,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'Asia/Ho_Chi_Minh')
 
 USE_I18N = True
 
@@ -162,7 +170,6 @@ LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
 # Thêm vào cuối settings.py
 GOGODUK_API_KEY = os.environ.get("GOGODUK_API_KEY", "").strip()
-import os
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 

@@ -54,7 +54,7 @@ function forgotForm(){
 }
 function render(){
   var body=tabs()+(S.tab==='login'?loginForm():(S.tab==='register'?regForm():forgotForm()));
-  $('#app').innerHTML='<div class="auth">'+left()+'<section class="auth-r"><div class="auth-bar"><button class="tool" type="button" data-act="theme">SÁNG / TỐI</button></div><div class="auth-main">'+body+'</div><p class="hint support-note">Chức năng quên mật khẩu chưa được kết nối.</p></section></div>';
+  $('#app').innerHTML='<div class="auth">'+left()+'<section class="auth-r"><div class="auth-bar"><a class="btn sm ghost" href="/login/">Cổng nội bộ</a><button class="tool" type="button" data-act="theme">SÁNG / TỐI</button></div><div class="auth-main">'+body+'</div><p class="hint support-note">Chức năng quên mật khẩu chưa được kết nối.</p></section></div>';
   var error=document.body.dataset.authError;
   if(error){
     var message=document.createElement('p');
@@ -62,7 +62,17 @@ function render(){
     message.setAttribute('role','alert');
     message.textContent=error;
     var form=$('.auth-main form');
-    if(form)form.insertBefore(message,form.querySelector('.submit-auth'));
+    if(form){
+      var submit=form.querySelector('.submit-auth');
+      form.insertBefore(message,submit);
+      if(document.body.dataset.authRedirect==='internal'){
+        var portalLink=document.createElement('a');
+        portalLink.className='btn terra blk submit-auth';
+        portalLink.href='/login/';
+        portalLink.textContent='Đến cổng đăng nhập nội bộ →';
+        form.insertBefore(portalLink,submit);
+      }
+    }
   }
 }
 function strength(p){

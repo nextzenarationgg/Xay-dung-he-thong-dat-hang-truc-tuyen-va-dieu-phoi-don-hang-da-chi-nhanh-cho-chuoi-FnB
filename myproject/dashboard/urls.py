@@ -45,4 +45,6 @@ urlpatterns = [
     path('api/admin/overview/', views.api_admin_overview, name='api_admin_overview'),
     path('api/admin/reports/', views.api_admin_reports, name='api_admin_reports'),
     path('api/admin/reassign/', views.api_admin_reassign_order, name='api_admin_reassign_order'),
+    path('api/admin/branch-stats/', views.api_admin_branch_stats, name='api_admin_branch_stats'),
+    path('api/admin/salaries/', views.api_admin_salaries, name='api_admin_salaries'),
 ]

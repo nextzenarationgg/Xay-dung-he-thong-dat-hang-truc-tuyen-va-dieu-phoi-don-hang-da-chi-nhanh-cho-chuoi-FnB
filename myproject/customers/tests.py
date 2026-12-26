@@ -30,6 +30,25 @@ class CustomerSigninTests(TestCase):
             str(self.user.pk),
         )
 
+    def test_signin_with_gmail_email_is_case_insensitive(self):
+        gmail_user = User.objects.create_user(
+            username="customer-gmail",
+            email="Customer.Gmail@Gmail.com",
+            password="test-password-123",
+            role="customer",
+        )
+
+        response = self.client.post(
+            reverse("customer_signin_signup"),
+            {"username": "customer.gmail@gmail.com", "password": "test-password-123"},
+        )
+
+        self.assertRedirects(response, reverse("customer_home"))
+        self.assertEqual(
+            str(self.client.session["_auth_user_id"]),
+            str(gmail_user.pk),
+        )
+
     def test_signin_with_phone_starts_customer_session(self):
         response = self.client.post(
             reverse("customer_signin_signup"),
@@ -50,6 +69,24 @@ class CustomerSigninTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Tên đăng nhập, email, số điện thoại hoặc mật khẩu không đúng.")
+
+    def test_internal_account_is_guided_to_staff_portal(self):
+        User.objects.create_user(
+            username="user5",
+            password="test-password-123",
+            role="delivery",
+        )
+
+        response = self.client.post(
+            reverse("customer_signin_signup"),
+            {"username": "user5", "password": "test-password-123"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-auth-redirect="internal"')
+        self.assertContains(response, "là tài khoản nội bộ")
+        self.assertContains(response, "/login/")
+        self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_home_includes_signed_in_customer_profile(self):
         self.client.force_login(self.user)

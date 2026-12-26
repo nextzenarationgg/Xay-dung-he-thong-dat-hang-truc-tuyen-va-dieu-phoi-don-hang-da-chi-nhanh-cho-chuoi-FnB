@@ -42,6 +42,7 @@ def signin_signup(request):
 
     auth_error = ""
     auth_tab = "login"
+    auth_redirect = ""
     if request.method == "POST":
         action = request.POST.get("action", "login")
         if action == "register":
@@ -128,12 +129,26 @@ def signin_signup(request):
                 login(request, user)
                 return redirect("customer_home")
 
-            auth_error = "Tên đăng nhập, email, số điện thoại hoặc mật khẩu không đúng."
+            if user is not None and user.is_active:
+                # Đúng tài khoản/mật khẩu nhưng là tài khoản nội bộ (nhân viên,
+                # shipper, quản trị): hướng dẫn sang cổng đăng nhập nội bộ thay
+                # vì báo nhầm là sai mật khẩu.
+                auth_redirect = "internal"
+                auth_error = (
+                    f"Tài khoản “{user.username}” là tài khoản nội bộ "
+                    f"({user.get_role_display()}). Vui lòng đăng nhập tại cổng nội bộ /login/."
+                )
+            else:
+                auth_error = "Tên đăng nhập, email, số điện thoại hoặc mật khẩu không đúng."
 
     return render(
         request,
         "customer/customer_signin_signup.html",
-        {"auth_error": auth_error, "auth_tab": auth_tab},
+        {
+            "auth_error": auth_error,
+            "auth_tab": auth_tab,
+            "auth_redirect": auth_redirect,
+        },
     )
 from django.shortcuts import render
 

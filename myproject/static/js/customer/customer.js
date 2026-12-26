@@ -89,7 +89,9 @@ function homeDishCard(product){
   if(!dish)return '';
   var image=productImageSrc(dish.image_url);
   var artHtml=image?'<img src="'+image+'" style="width:100%;height:100%;object-fit:cover">':art(dish.id);
-  return '<article class="dish" data-act="dish" data-id="'+dish.id+'" tabindex="0"><div class="art">'+artHtml+'</div><div class="db"><div class="dn">'+esc(dish.n)+'</div><div class="ds">'+esc(dish.sub)+'</div><div class="dr"><span class="price">'+money(dish.p)+'</span><button class="btn sm" data-act="add" data-id="'+dish.id+'">+ Thêm</button></div></div></article>';
+  var availableCount=dishBranches(dish.id),off=availableCount===0;
+  var total=dish.total_branches==null?availableCount:Number(dish.total_branches);
+  return '<article class="dish'+(off?' off':'')+'" data-act="dish" data-id="'+dish.id+'" tabindex="0"><div class="art">'+artHtml+'</div><div class="db"><div class="dn">'+esc(dish.n)+'</div><div class="ds">'+esc(dish.sub)+'</div><div class="dr"><span class="price">'+money(dish.p)+'</span>'+(off?pill('Tạm hết','bad'):'<button class="btn sm" data-act="add" data-id="'+dish.id+'">+ Thêm</button>')+'</div><div class="av"><span class="dot'+(total>0&&availableCount<total?' warn':'')+(off?' bad':'')+'"></span>'+(off?'Hết ở mọi chi nhánh':'Còn tại '+availableCount+'/'+total+' chi nhánh')+'</div></div></article>';
 }
 function dishReviewsHtml(code){
   var reviews=dishReviewCache[code];
@@ -181,10 +183,13 @@ V.home={dj:['/','customer/home.html','HomeView.as_view()'],html:function(){
       if(requestKey&&S.nearForAddress!==requestKey&&!S.nearLoading)loadNearbyBranches(S.addr,true);
       var branchRows=S.nearBranches.map(function(branch){
         var distance=branch.distance_km==null?'--':dec(branch.distance_km,2);
-        var status=branch.is_accepting_orders?['&#272;ang nh&#7853;n &#273;&#417;n','ok']:['T&#7841;m ng&#432;ng nh&#7853;n &#273;&#417;n','warn'];
-        return '<div class="brl"><div class="km">'+distance+'<span class="cap" style="display:block">km</span></div><div style="min-width:0"><b>'+esc(branch.name)+'</b><div class="dim" style="font-size:12.5px">'+esc(branch.address)+'</div></div><div class="tr">'+pill(status[0],status[1])+'</div></div>';
+        var status;
+        if(branch.is_accepting_orders===false)status=['Tạm ngưng nhận đơn','warn'];
+        else if(branch.is_overloaded)status=['Đang quá tải','bad'];
+        else status=['Đang nhận đơn','ok'];
+        return '<div class="brl"><div class="km">'+distance+'<span class="cap" style="display:block">km</span></div><div style="min-width:0"><b>'+esc(branch.name)+'</b><div class="dim" style="font-size:12.5px">'+esc(branch.address)+'</div>'+(branch.pct_load!=null?'<div class="mono dim" style="font-size:11px">Tải bếp '+branch.pct_load+'%</div>':'')+'</div><div class="tr">'+pill(status[0],status[1])+'</div></div>';
       }).join('');
-      var branchContent=S.nearLoading?'<div class="empty">&#272;ang t&#237;nh kho&#7843;ng c&#225;ch...</div>':(S.nearError?'<div class="empty">Kh&#244;ng t&#7843;i &#273;&#432;&#7907;c danh s&#225;ch chi nh&#225;nh. <button class="btn sm ghost" data-act="reloadNearby">Th&#7917; l&#7841;i</button></div>':(branchRows||'<div class="empty">Ch&#432;a c&#243; chi nh&#225;nh &#273;ang ho&#7841;t &#273;&#7897;ng.</div>'));
+      var branchContent=S.nearLoading?'<div class="empty">Đang tính khoảng cách...</div>':(S.nearError?'<div class="empty">Không tải được danh sách chi nhánh. <button class="btn sm ghost" data-act="reloadNearby">Thử lại</button></div>':(branchRows||'<div class="empty">Không có chi nhánh nào trong bán kính phục vụ 10 km.</div>'));
       nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="bento"><div class="plate s5"><div class="fld"><label for="addrsel">Giao &#273;&#7871;n</label><select id="addrsel" class="in" data-in="addr">'+S.saved.map(function(k){var a=ADDR[k];return '<option value="'+k+'"'+(S.addr===k?' selected':'')+'>'+esc(a.l)+' &middot; '+esc(a.a)+'</option>'}).join('')+'</select></div><p class="dim" style="margin-top:14px;font-size:13.5px">Kho&#7843;ng c&#225;ch &#273;&#432;&#7901;ng chim bay t&#237;nh t&#7915; t&#7885;a &#273;&#7897; &#273;&#7883;a ch&#7881; v&#224; chi nh&#225;nh; h&#7879; th&#7889;ng &#273;i&#7873;u ph&#7889;i &#273;&#417;n h&#224;ng c&#361;ng d&#249;ng c&#225;ch t&#237;nh n&#224;y.</p></div><div class="plate s7 flat"><div class="brlist">'+branchContent+'</div></div></div></section>';
     }else{
       nearH='<section class="sec"><div class="sech"><h2 class="h2">Chi nh&#225;nh <span class="it">g&#7847;n b&#7841;n</span></h2><hr class="foil"></div><div class="plate"><p class="dim">L&#432;u &#273;&#7883;a ch&#7881; giao h&#224;ng &#273;&#7875; xem c&#225;c chi nh&#225;nh g&#7847;n b&#7841;n.</p><button class="btn terra sm" data-act="manageAddresses">Th&#234;m &#273;&#7883;a ch&#7881;</button></div></section>';
@@ -650,20 +655,66 @@ ACT.closeLayer=function(){
 /* ================= CUSTOMER: ORDERS ================= */
 V.orders={dj:['/don-hang/','customer/order_list.html','OrderListView'],html:function(){
   var content=dbOrders.length?'<div class="col" style="gap:18px">'+dbOrders.map(function(order){
-    var lines=order.items.map(function(item){return esc(item.name)+' × '+item.quantity+(item.note?' · '+esc(item.note):'')}).join(', ');
+    var lines=(order.items||[]).map(function(item){return esc(item.name)+' × '+item.quantity+(item.note?' · '+esc(item.note):'')}).join(', ');
     var awaitingQrPayment=order.payment_method==='qr'&&order.payment_status!=='paid';
-    var statusClass=order.status==='completed'&&!awaitingQrPayment?'ok':'terra';
-    var retryPayment=order.payment_method==='qr'&&order.payment_status!=='paid'?'<button class="btn ghost sm" data-act="retryPayment" data-code="'+esc(order.code)+'">Thanh toán QR / thử lại</button>':'';
+    var isCancelled=order.status==='cancelled';
+    var statusClass=isCancelled?'bad':(order.status==='completed'&&!awaitingQrPayment?'ok':'terra');
+    var retryPayment=order.payment_method==='qr'&&order.payment_status!=='paid'&&!isCancelled&&order.status!=='completed'?'<button class="btn ghost sm" data-act="retryPayment" data-code="'+esc(order.code)+'">Thanh toán QR / thử lại</button>':'';
+    var cancelButton=(order.status==='pending'||order.status==='confirmed')&&order.payment_status!=='paid'?'<button class="btn ghost sm" type="button" data-act="cancelOrder" data-code="'+esc(order.code)+'">Hủy đơn</button>':'';
+    var dispatchNote='';
+    if(order.status==='pending'&&!order.branch_id){
+      dispatchNote='<div class="dim" style="font-size:12.5px;margin-top:8px">Đơn đang chờ chi nhánh nhận. Hệ thống sẽ tự cập nhật khi chi nhánh xác nhận.</div>';
+    }else if(order.branch_name&&(order.status==='confirmed'||order.status==='preparing'||order.status==='ready')){
+      dispatchNote='<div class="dim" style="font-size:12.5px;margin-top:8px">Chi nhánh xử lý: <b>'+esc(order.branch_name)+'</b>'+(order.accepted_at?' · đã nhận đơn lúc '+esc(new Date(order.accepted_at).toLocaleTimeString('vi-VN')):'')+'</div>';
+    }
     var canReview=order.status==='completed'&&!awaitingQrPayment;
     var reviewButton=canReview?(order.has_review?'<button class="btn ghost sm" type="button" disabled>Đã đánh giá</button>':'<button class="btn terra sm" type="button" data-act="reviewOrder" data-code="'+esc(order.code)+'">Đánh giá</button>'):'';
+    var actions=retryPayment+cancelButton+reviewButton;
     return '<article class="plate">'+
       '<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:200px"><div class="row" style="gap:10px"><b class="num" style="font-size:22px">'+esc(order.code)+'</b>'+pill(esc(order.status_label),statusClass)+'</div><div class="mono dim" style="font-size:12px;margin:6px 0 10px">'+esc(new Date(order.created_at).toLocaleString('vi-VN'))+'</div><div style="font-size:14px">'+lines+'</div><div class="dim" style="font-size:13px;margin-top:8px">'+esc(order.delivery_address)+'</div></div><div class="tr"><div class="num" style="font-size:26px">'+money(order.total)+'</div><div class="mono dim" style="font-size:12px;margin-top:4px">'+esc(order.payment_method_label)+'</div></div></div>'+
-      '<div class="mono dim" style="font-size:12px;margin-top:12px">Phí giao '+money(order.delivery_fee)+' · Thanh toán: '+esc(order.payment_status_label||order.payment_status||'Chờ thanh toán')+'</div>'+retryPayment+
-      (reviewButton?'<div class="row" style="justify-content:flex-end;margin-top:12px">'+reviewButton+'</div>':'')+'</article>';
+      '<div class="mono dim" style="font-size:12px;margin-top:12px">Phí giao '+money(order.delivery_fee)+' · Thanh toán: '+esc(order.payment_status_label||order.payment_status||'Chờ thanh toán')+'</div>'+dispatchNote+
+      (actions?'<div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px;flex-wrap:wrap">'+actions+'</div>':'')+'</article>';
   }).join('')+'</div>':'<div class="empty">Bạn chưa có đơn hàng nào.<br><br><button class="btn terra" data-act="go" data-k="menu">Chọn món →</button></div>';
   return ph('Lịch sử · '+dbOrders.length+' đơn','Đơn hàng <span class="it">của tôi</span>')+content;
-}};
+},after:function(){refreshOrdersList();}};
 ACT.retryPayment=function(d){startSePayPayment(d.code).catch(reportApiError)};
+ACT.cancelOrder=function(d){
+  var order=dbOrders.filter(function(item){return item.code===d.code})[0];
+  if(!order)return;
+  if(typeof window.confirm==='function'&&!window.confirm('Bạn có chắc muốn hủy đơn '+order.code+' không?'))return;
+  apiRequest('/api/orders/'+encodeURIComponent(order.code)+'/cancel/','POST').then(function(payload){
+    upsertCustomerOrder(payload.order);
+    toast('Đã hủy đơn '+order.code);
+    render();
+  }).catch(reportApiError);
+};
+var lastOrdersRefresh=0,ordersRefreshing=false;
+function refreshOrdersList(force){
+  if(!isCustomerAuthenticated()||ordersRefreshing)return;
+  var now=Date.now();
+  if(!force&&now-lastOrdersRefresh<5000)return;
+  ordersRefreshing=true;lastOrdersRefresh=now;
+  apiRequest('/api/orders/','GET').then(function(payload){
+    ordersRefreshing=false;
+    var rows=Array.isArray(payload.orders)?payload.orders:[];
+    rows.forEach(function(order){
+      var previous=dbOrders.filter(function(item){return item.code===order.code})[0];
+      if(previous&&!previous.branch_id&&order.branch_id&&order.status==='confirmed'){
+        toast('Chi nhánh '+(order.branch_name||'')+' đã nhận đơn '+order.code);
+      }
+    });
+    dbOrders=rows;
+    if(S.key==='orders'&&!S.layer)render();
+  },function(){ordersRefreshing=false;});
+}
+if(isCustomerAuthenticated()){
+  setInterval(function(){
+    if(document.visibilityState==='visible'&&S.key==='orders')refreshOrdersList(true);
+  },10000);
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='visible'&&S.key==='orders')refreshOrdersList(true);
+  });
+}
 ACT.reviewOrder=function(d){
   var order=dbOrders.filter(function(item){return item.code===d.code})[0];
   if(!order||order.has_review)return;
@@ -702,8 +753,10 @@ function upsertCustomerOrder(order){
 }
 function refreshSePayOrder(orderCode,attempt){
   apiRequest('/api/orders/'+encodeURIComponent(orderCode)+'/','GET').then(function(payload){
-    upsertCustomerOrder(payload.order);render();
-    if(payload.order.payment_status==='paid')toast('Đã xác nhận thanh toán cho đơn '+orderCode);
+    upsertCustomerOrder(payload.order);
+    if(S.key==='orders'&&!S.layer)render();
+    if(payload.order.status==='cancelled')toast('Đơn '+orderCode+' đã bị hủy.');
+    else if(payload.order.payment_status==='paid')toast('Đã xác nhận thanh toán cho đơn '+orderCode);
     else if(attempt<8)setTimeout(function(){refreshSePayOrder(orderCode,attempt+1)},1500);
     else toast('Đang chờ SePay xác nhận. Trạng thái đơn sẽ tự cập nhật.');
   }).catch(function(){});
@@ -929,6 +982,8 @@ LAY.review=function(layer){
 LAY.dispatch=function(layer){
   var order=layer.order||{},breakdown=layer.breakdown||{},candidates=Array.isArray(breakdown.candidates)?breakdown.candidates:[];
   var chosenId=breakdown.chosen_branch_id;
+  var reason=layer.reason||'';
+  var emptyReason=reason==='missing_coordinates'?'Đơn hàng chưa có tọa độ giao hàng hợp lệ.':(reason==='invalid_coordinates'?'Tọa độ giao hàng nằm ngoài phạm vi phục vụ.':'Chưa có chi nhánh phù hợp để nhận đơn lúc này (có thể do quá tải, tạm ngưng nhận đơn, ngoài bán kính 10 km hoặc thiếu nguyên liệu).');
   var branchName=layer.branchName||'';
   var chosen=candidates.filter(function(candidate){return candidate.branch_id===chosenId})[0];
   var selectedName=branchName||(chosen&&chosen.branch_name)||'';
@@ -942,7 +997,7 @@ LAY.dispatch=function(layer){
   }).join('');
   var summary=selectedName
     ?'<div class="plate" style="border-color:var(--terra);margin:14px 0"><div class="cap">Bếp tiếp nhận dự kiến</div><h3 class="h3" style="margin-top:5px">'+esc(selectedName)+'</h3><div class="mono dim" style="font-size:11px;margin-top:5px">'+(chosen&&chosen.distance_km!=null?'Cách địa chỉ giao hàng '+dec(chosen.distance_km,2)+' km':'Đã được hệ thống phân công')+'</div></div>'
-    :'<div class="plate" style="margin:14px 0"><div class="cap">Kết quả phân công</div><h3 class="h3" style="margin-top:5px">Đơn đang chờ chi nhánh tiếp nhận</h3><p class="dim" style="font-size:13px;margin-top:5px">Chưa có chi nhánh phù hợp để nhận đơn lúc này.</p></div>';
+    :'<div class="plate" style="margin:14px 0"><div class="cap">Kết quả phân công</div><h3 class="h3" style="margin-top:5px">Đơn đang chờ chi nhánh tiếp nhận</h3><p class="dim" style="font-size:13px;margin-top:5px">'+esc(emptyReason)+'</p></div>';
   var nextButton=order.payment_method==='qr'
     ?'<button type="button" class="btn terra" data-act="payAfterDispatch">Tiếp tục thanh toán QR</button>'
     :'<button type="button" class="btn terra" data-act="dismissDispatch">Xem đơn hàng</button>';

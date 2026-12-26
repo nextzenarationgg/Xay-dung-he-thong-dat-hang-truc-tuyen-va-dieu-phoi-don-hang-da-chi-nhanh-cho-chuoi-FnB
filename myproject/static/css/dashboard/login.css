@@ -312,6 +312,11 @@ body.staff-login-page {
     stroke-width: 1.7;
 }
 
+.login-switch { margin: -9px 0 19px; font-size: 12px; }
+.login-switch a { color: var(--login-orange); font-weight: 600; text-decoration: none; }
+.login-switch a:hover { text-decoration: underline; }
+.login-note a { color: var(--login-orange); text-decoration: underline; }
+
 .login-form { display: grid; gap: 19px; }
 
 .field-group { display: grid; gap: 8px; }

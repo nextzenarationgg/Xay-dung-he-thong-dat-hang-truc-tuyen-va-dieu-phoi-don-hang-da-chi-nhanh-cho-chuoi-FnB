@@ -4,12 +4,17 @@ from orders import views as order_views
 from orders.views import (
     gogoduk_proxy_suggest, gogoduk_proxy_resolve, nominatim_proxy_reverse,
     branch_ingredient_list, branch_ingredient_detail, branch_order_history,
-    branch_table_list, branch_table_detail, branch_dine_in_orders, 
+    branch_table_list, branch_table_detail, branch_dine_in_orders,
     update_dine_in_order_status, public_table_info, public_create_dine_in_order,
     branch_table_payment, branch_dine_in_payment_status,
     branch_product_update, branch_product_recipe_update,
     branch_inventory_save, branch_purchase_history,
-    admin_product_create, admin_all_ingredients
+    admin_product_create, admin_all_ingredients,
+    branch_members_list, branch_member_add, branch_member_remove,
+    branch_member_change_role, branch_members_stats,
+    branch_finance_report,
+    branch_payroll_list, branch_payroll_stats, branch_payroll_upsert,
+    branch_payroll_change_status, branch_payroll_export_csv
 )
 
 from . import views_prototype
@@ -42,6 +47,7 @@ urlpatterns = [
         name="customer_nearby_branches",
     ),
     path("api/orders/<str:code>/", order_views.order_detail, name="order_detail"),
+    path("api/orders/<str:code>/cancel/", order_views.cancel_order, name="cancel_order"),
     path('api/admin/products/create/', admin_product_create, name='admin_product_create'),
     path("api/branch/orders/", order_views.branch_order_list, name="branch_order_list"),
     path(
@@ -84,11 +90,28 @@ urlpatterns = [
     path('api/branch/products/<str:code>/update/', branch_product_update, name='branch_product_update'),
     path('api/branch/products/<str:code>/recipe/', branch_product_recipe_update, name='branch_product_recipe_update'),
 
-    # API Cập nhật trạng thái đơn ship / Gán shipper
+    # API Cập nhật trạng thái đơn / Shipper tự nhận đơn
     path("api/branch/orders/<str:code>/claim/", order_views.claim_branch_order, name="claim_branch_order"),
-    path("api/branch/orders/<str:code>/assign-shipper/", order_views.assign_branch_shipper, name="assign_branch_shipper"),
+    path("api/branch/orders/<str:code>/claim-delivery/", order_views.claim_delivery_order, name="claim_delivery_order"),
     path("api/branch/orders/<str:code>/status/", order_views.update_branch_order_status, name="update_branch_order_status"),
     path("api/branch/orders/<str:code>/cod-payment/", order_views.confirm_branch_cod_payment, name="confirm_branch_cod_payment"),
+
+    # API Quản lý thành viên chi nhánh (chỉ branch_admin)
+    path("api/branch/members/", order_views.branch_members_list, name="branch_members_list"),
+    path("api/branch/members/add/", order_views.branch_member_add, name="branch_member_add"),
+    path("api/branch/members/<int:user_id>/remove/", order_views.branch_member_remove, name="branch_member_remove"),
+    path("api/branch/members/<int:user_id>/change-role/", order_views.branch_member_change_role, name="branch_member_change_role"),
+    path("api/branch/members/stats/", order_views.branch_members_stats, name="branch_members_stats"),
+
+    # API Báo cáo thu chi chi nhánh (branch_admin xem đủ; branch_staff ẩn lương/lợi nhuận)
+    path("api/branch/finance-report/", order_views.branch_finance_report, name="branch_finance_report"),
+
+    # API Lương tháng chi nhánh (chỉ branch_admin)
+    path("api/branch/payroll/", order_views.branch_payroll_list, name="branch_payroll_list"),
+    path("api/branch/payroll/stats/", order_views.branch_payroll_stats, name="branch_payroll_stats"),
+    path("api/branch/payroll/upsert/", order_views.branch_payroll_upsert, name="branch_payroll_upsert"),
+    path("api/branch/payroll/<int:payroll_id>/status/", order_views.branch_payroll_change_status, name="branch_payroll_change_status"),
+    path("api/branch/payroll/export/", order_views.branch_payroll_export_csv, name="branch_payroll_export_csv"),
 
     path(
         "api/orders/<str:code>/payment/",
@@ -105,21 +128,5 @@ urlpatterns = [
         "payments/sepay/return/<str:result>/<str:invoice_number>/",
         order_views.sepay_payment_return,
         name="sepay_payment_return",
-    ),
-    path("api/branch/orders/", order_views.branch_order_list, name="branch_order_list"),
-    path(
-        "api/branch/orders/<str:code>/claim/",
-        order_views.claim_branch_order,
-        name="claim_branch_order",
-    ),
-    path(
-        "api/branch/orders/<str:code>/assign-shipper/",
-        order_views.assign_branch_shipper,
-        name="assign_branch_shipper",
-    ),
-    path(
-        "api/branch/orders/<str:code>/status/",
-        order_views.update_branch_order_status,
-        name="update_branch_order_status",
     ),
 ]

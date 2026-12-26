@@ -18,7 +18,7 @@ function normalizeDriveUrl(url) {
 function sideAdmin(){
   var branchCount=window.adminOverview&&Array.isArray(window.adminOverview.branches)?window.adminOverview.branches.length:0;
   return '<aside class="side"><div class="sh"><div class="cap">Trung tâm điều hành</div><div style="font:800 17px var(--f-d);font-stretch:112%;margin-top:6px">Toàn chuỗi · '+branchCount+' chi nhánh</div></div>'+
-  sideNav([['a-ctrl','Tổng quan toàn chuỗi','radar'],['a-disp','Điều phối đơn','list'],['a-br','Chi nhánh','pin'],['a-prod','Món ăn','dish'],['a-ord','Đơn hàng','box'],['a-usr','Người dùng','user'],['a-rep','Báo cáo','chart'],['a-cfg','Cấu hình','cog']],S.key)+'</aside>';
+  sideNav([['a-ctrl','Tổng quan toàn chuỗi','radar'],['a-disp','Điều phối đơn','list'],['a-br','Chi nhánh','pin'],['a-prod','Món ăn','dish'],['a-ord','Đơn hàng','box'],['a-usr','Người dùng','user'],['a-rep','Báo cáo','chart'],['a-stats','Thống kê chi nhánh','chart'],['a-payroll','Lương nhân viên','credit'],['a-cfg','Cấu hình','cog']],S.key)+'</aside>';
 }
 
 /* ================= ADMIN: CONTROL ROOM ================= */
@@ -84,6 +84,183 @@ V['a-br']={dj:['/quan-tri/chi-nhanh/','admin/branches.html','BranchAdminListView
   '<aside class="plate"><div class="cap">Chi tiết chi nhánh</div><h2 class="h2" style="margin:6px 0 10px">Miêu Quán <span class="it">'+esc(b.n)+'</span></h2>'+
   '<div class="il"><span class="dim">Địa chỉ</span><span style="text-align:right">'+esc(b.addr||'Chưa có địa chỉ')+'</span></div><div class="il"><span class="dim">Tọa độ</span><span class="mono">'+(b.lat!=null&&b.lng!=null?Number(b.lat).toFixed(4)+'°B, '+Number(b.lng).toFixed(4)+'°Đ':'Chưa cấu hình')+'</span></div><div class="il"><span class="dim">Điện thoại</span><span>'+esc(b.tel||'Chưa có')+'</span></div><div class="il"><span class="dim">Nhân sự</span><span>'+(Number(b.staff)||0)+' người</span></div><div class="il"><span class="dim">Sức chứa đồng thời</span><span>'+(b.cap||'Chưa cấu hình')+' đơn</span></div></aside></div>';
 }};
+
+
+/* ================= ADMIN: THỐNG KÊ CHI NHÁNH ================= */
+V['a-stats']={dj:['/api/admin/branch-stats/','api_admin_branch_stats','api_admin_branch_stats(request)'],html:function(){
+  var data=window.adminBranchStats||{};
+  if(window.adminBranchStatsError){
+    return ph('Thống kê chi nhánh','Doanh thu · chi phí nguyên liệu · lương nhân sự · lợi nhuận ròng')+
+      '<div class="plate"><div class="cap">Tải số liệu chi nhánh</div><div style="padding:20px;color:var(--bad)">Không tải được số liệu chi nhánh. <button class="btn sm ghost" data-act="refreshBranchStats">Thử lại</button></div></div>';
+  }
+  var summary=data.summary||{};
+  var branches=data.branches||[];
+  var days=data.days||7;
+
+  var kstrip = '<div class="kstrip kstrip-4">'+
+    '<div><div class="cap">Doanh thu</div><div class="num">'+money(summary.total_revenue||0)+'</div><div class="d">Tất cả chi nhánh · '+days+' ngày</div></div>'+
+    '<div><div class="cap">Chi phí nguyên liệu (ước tính)</div><div class="num">'+money(summary.total_cogs||0)+'</div><div class="d">Theo công thức món ăn</div></div>'+
+    '<div><div class="cap">Tổng lương nhân sự</div><div class="num">'+money(summary.total_salaries||0)+'</div><div class="d">Chi phí trừ khỏi doanh thu</div></div>'+
+    '<div><div class="cap">Lợi nhuận ròng</div><div class="num '+(summary.total_net_profit>=0?'ok':'bad')+'">'+money(summary.total_net_profit||0)+'</div><div class="d">Doanh thu − COGS − lương</div></div>'+
+    '</div>';
+
+  var branchCards=branches.map(function(b){
+    var loadColor=b.pct_load>=90?'bad':(b.pct_load>=75?'warn':'ok');
+    var profitColor=b.net_profit>=0?'ok':'bad';
+    var avgScore=b.avg_dispatch_score==null?'—':dec(b.avg_dispatch_score,1);
+    var statusLabel=b.is_active?(b.is_accepting_orders?'Đang nhận đơn':'Ngừng nhận đơn'):'Tạm ngưng';
+    var statusClass=b.is_active?(b.is_accepting_orders?'ok':'warn'):'mute';
+
+    var spark='';
+    var daily=b.daily_revenue||[];
+    if(daily.length){
+      var W=200,H=56,L=4,R=4,T=4,B=8,mx=Math.max.apply(null,daily.concat([1]));
+      var X=function(i){return L+i*(W-L-R)/Math.max(daily.length-1,1)},Y=function(v){return T+(H-T-B)*(1-v/mx)};
+      var pts=daily.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)}).join(' ');
+      var area=L+','+(H-B)+' '+pts+' '+X(daily.length-1)+','+(H-B);
+      spark='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;vertical-align:top">'+
+        '<polyline points="'+pts+'" fill="none" stroke="var(--terra)" stroke-width="1.8" stroke-linejoin="round"/>'+
+        '<polygon points="'+area+'" fill="var(--terra)" opacity=".12"/></svg>';
+    }
+
+    var logs=(b.recent_dispatch||[]).map(function(log){
+      return '<tr><td class="nm mono">'+esc(log.order_code||'')+'</td><td class="tr mono">'+(log.score==null?'—':dec(log.score,1))+'</td><td class="tr mono">'+(log.distance_km==null?'—':dec(log.distance_km)+' km')+'</td><td>'+esc(log.reason||'')+'</td><td class="mono dim">'+esc(log.created_at||'')+'</td></tr>';
+    }).join('');
+
+    return '<section class="plate tight" style="margin-bottom:16px">'+
+      '<div class="row"><h2 class="h3 grow">Miêu Quán <span class="it">'+esc(b.name)+'</span></h2>'+
+      '<span class="pill '+statusClass+'">'+statusLabel+'</span></div>'+
+      '<div class="kstrip kstrip-4" style="margin:10px 0">'+
+        '<div><div class="cap">Doanh thu</div><div class="num">'+money(b.revenue||0)+'</div></div>'+
+        '<div><div class="cap">COGS ước tính</div><div class="num">'+money(b.cogs||0)+'</div></div>'+
+        '<div><div class="cap">Lương nhân sự</div><div class="num">'+money(b.salaries||0)+'</div></div>'+
+        '<div><div class="cap">Lợi nhuận ròng</div><div class="num '+profitColor+'">'+money(b.net_profit||0)+'</div></div>'+
+      '</div>'+
+      '<div class="split">'+
+        '<section class="plate tight" style="flex:1;min-width:240px">'+
+          '<div class="cap" style="padding:6px 10px">Đơn hàng &amp; tải</div>'+
+          '<table class="tbl">'+
+            '<tr><td class="dim">Đơn hoàn thành</td><td class="tr num">'+b.completed_orders+'</td></tr>'+
+            '<tr><td class="dim">Đang xử lý (online)</td><td class="tr num">'+b.active_orders+'</td></tr>'+
+            '<tr><td class="dim">Đang xử lý (tại bàn)</td><td class="tr num">'+b.active_dine_in+'</td></tr>'+
+            '<tr><td class="dim">Tải hiện tại</td><td class="tr num">'+b.load+' / '+(b.max_capacity||'—')+'</td></tr>'+
+            '<tr><td class="dim">Tỷ lệ tải</td><td class="tr num">'+b.pct_load+'%</td></tr>'+
+            '<tr><td class="dim">Điểm điều phối TB</td><td class="tr num">'+avgScore+'</td></tr>'+
+            '<tr><td class="dim">Bản ghi điều phối</td><td class="tr num">'+b.dispatch_count+'</td></tr>'+
+          '</table>'+
+        '</section>'+
+        '<section class="plate tight" style="flex:1;min-width:240px">'+
+          '<div class="cap" style="padding:6px 10px">Doanh thu theo ngày ('+days+' ngày)</div>'+
+          '<div style="padding:8px 10px">'+spark+'</div>'+
+        '</section>'+
+      '</div>'+
+      '<section class="plate tight" style="margin-top:12px">'+
+        '<div class="cap" style="padding:6px 10px">Lịch sử điều phối gần đây</div>'+
+        '<div class="tw"><table class="tbl"><thead><tr><th>Đơn</th><th class="tr">Điểm</th><th class="tr">Khoảng cách</th><th>Lý do</th><th class="mono">Thời gian</th></tr></thead><tbody>'+
+        (logs||'<tr><td colspan="5"><div class="empty">Chưa có bản ghi điều phối.</div></td></tr>')+
+        '</tbody></table></div>'+
+      '</section>'+
+    '</section>';
+  }).join('');
+
+  var daysToggle='<div class="il"><span class="dim">Khoảng thời gian</span>'+
+    '<button class="btn sm '+(days===7?'on':'')+'" data-act="aStatsDays" data-days="7">7 ngày</button>'+
+    '<button class="btn sm '+(days===14?'on':'')+'" data-act="aStatsDays" data-days="14">14 ngày</button>'+
+    '</div>';
+
+  return ph('Thống kê chi nhánh','Doanh thu · chi phí nguyên liệu (ước tính) · lương nhân sự · lợi nhuận ròng')+
+    daysToggle+
+    '<button class="btn ghost sm" data-act="refreshBranchStats" style="margin-left:8px">Làm mới</button>'+
+    '<div class="note" style="margin:8px 0 4px;font-size:12px;color:var(--ink-3)">'+esc(data.note||'')+'</div>'+
+    kstrip+
+    '<div class="bento" style="padding:16px">'+(branches.length?branchCards:'<div class="empty">Chưa có chi nhánh nào trong hệ thống.</div>')+'</div>';
+}};
+ACT.aStatsDays=function(d){S.aStatsDays=d.days;loadBranchStats();render()};
+ACT.refreshBranchStats=function(){loadBranchStats().then(function(){ if(window.S && window.S.key==='a-stats') render(); });};
+
+/* ================= ADMIN: LƯƠNG NHÂN VIÊN ================= */
+V['a-payroll']={dj:['/api/admin/salaries/','api_admin_salaries','api_admin_salaries(request)'],html:function(){
+  var data=window.adminSalaries||{};
+  if(window.adminSalariesError){
+    return ph('Lương nhân viên','Gán và điều chỉnh lương cho nhân viên chi nhánh')+
+      '<div class="plate"><div class="cap">Tải danh sách lương</div><div style="padding:20px;color:var(--bad)">Không tải được danh sách lương. <button class="btn sm ghost" data-act="refreshSalaries">Thử lại</button></div></div>';
+  }
+  var employees=(data.employees||[]).sort(function(a,b){return (a.branch_name||'').localeCompare(b.branch_name)||(a.full_name||'').localeCompare(b.full_name)});
+  var editId=S.aPayEditId||null;
+  var rows=employees.map(function(e){
+    var isEditing=(editId===e.id);
+    var netColor=e.net_salary>=0?'ok':'bad';
+    var cells='';
+    if(isEditing){
+      cells='<td class="tr num"><input class="in" data-in="payBase" data-id="'+e.id+'" value="'+(e.base_salary||0)+'" style="width:100%"></td>'+
+        '<td class="tr num"><input class="in" data-in="payAllow" data-id="'+e.id+'" value="'+(e.allowance||0)+'" style="width:100%"></td>'+
+        '<td class="tr num"><input class="in" data-in="payDeduct" data-id="'+e.id+'" value="'+(e.deduction||0)+'" style="width:100%"></td>'+
+        '<td class="tr num"><input class="in" data-in="payNotes" data-id="'+e.id+'" value="'+esc(e.notes||'')+'" maxlength="500" style="width:100%"></td>'+
+        '<td class="tr">'+
+          '<button class="btn sm" data-act="paySave" data-id="'+e.id+'">Lưu</button> '+
+          '<button class="btn sm ghost" data-act="payCancel" data-id="'+e.id+'">Hủy</button>'+
+        '</td>';
+    } else {
+      cells='<td class="tr num">'+money(e.base_salary||0)+'</td>'+
+        '<td class="tr num">'+money(e.allowance||0)+'</td>'+
+        '<td class="tr num">'+money(e.deduction||0)+'</td>'+
+        '<td class="tr num">'+esc(e.notes||'—')+'</td>'+
+        '<td class="tr">'+
+          '<button class="btn sm" data-act="payEdit" data-id="'+e.id+'">Sửa lương</button>'+
+          (e.has_salary?' <button class="btn sm bad" data-act="payDelete" data-id="'+e.id+'">Xóa</button>':'')+
+        '</td>';
+    }
+    return '<tr data-id="'+e.id+'" class="'+(isEditing?'edit':'')+'">'+
+      '<td class="nm"><b>'+esc(e.full_name||'—')+'</b><div class="sub">'+esc(e.username||'')+' · '+esc(e.role||'')+'</div></td>'+
+      '<td class="nm">'+esc(e.branch_name||'—')+'<div class="sub">'+(e.is_active?'Hoạt động':'Tạm khóa')+'</div></td>'+
+      cells+
+      '<td class="tr num '+netColor+'">'+money(e.net_salary||0)+'</td>'+
+      '<td class="mono dim">'+esc(e.updated_at||'—')+'</td>'+
+    '</tr>';
+  }).join('');
+
+  return ph('Lương nhân viên','Gán và điều chỉnh lương cho từng nhân viên chi nhánh · lương là chi phí được trừ khỏi doanh thu khi tính lợi nhuận ròng')+
+    '<button class="btn ghost sm" data-act="refreshSalaries">Làm mới</button>'+
+    '<div class="bento" style="padding:16px">'+
+      '<section class="plate s12 tight">'+
+        '<div class="cap" style="padding:8px 10px">Danh sách nhân viên và lương ('+employees.length+')</div>'+
+        '<div class="tw"><table class="tbl"><thead><tr><th>Nhân viên</th><th>Chi nhánh</th><th class="tr">Lương cơ bản</th><th class="tr">Phụ cấp</th><th class="tr">Khấu trừ</th><th class="tr">Ghi chú</th><th class="tr">Lương thực lĩnh</th><th class="tr">Cập nhật</th><th class="tr">Hành động</th></tr></thead><tbody>'+
+        (rows||'<tr><td colspan="9"><div class="empty">Chưa có nhân viên chi nhánh nào.</div></td></tr>')+
+        '</tbody></table></div>'+
+      '</section>'+
+    '</div>';
+}};
+ACT.payEdit=function(d){S.aPayEditId=d.id;render()};
+ACT.payCancel=function(d){S.aPayEditId=null;render()};
+ACT.paySave=function(d){
+  var id=d.id;
+  var baseEl=document.querySelector('[data-in="payBase"][data-id="'+id+'"]');
+  var allowEl=document.querySelector('[data-in="payAllow"][data-id="'+id+'"]');
+  var deductEl=document.querySelector('[data-in="payDeduct"][data-id="'+id+'"]');
+  var notesEl=document.querySelector('[data-in="payNotes"][data-id="'+id+'"]');
+  var base=Number(baseEl&&baseEl.value||0),allowance=Number(allowEl&&allowEl.value||0),deduction=Number(deductEl&&deductEl.value||0);
+  if(!isFinite(base)||!isFinite(allowance)||!isFinite(deduction)||base<0||allowance<0||deduction<0){toast('Lương cơ bản, phụ cấp và khấu trừ phải là số không âm.');return;}
+  if(deduction>base+allowance){toast('Khấu trừ không được lớn hơn tổng lương cơ bản và phụ cấp.');return;}
+  var payload={user_id:id,base_salary:Math.round(base),allowance:Math.round(allowance),deduction:Math.round(deduction),notes:notesEl?notesEl.value:''};
+  fetch('/api/admin/salaries/',{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify(payload),credentials:'same-origin'})
+    .then(function(r){return r.json().then(function(data){if(!r.ok&&!data.error)data.error='Cập nhật thất bại ('+r.status+')';return data;});})
+    .then(function(data){
+      if(data.success){S.aPayEditId=null;loadSalaries().then(function(){render();});toast('Đã cập nhật lương '+(data.employee.full_name||''));}
+      else {toast('Lỗi: '+(data.error||'Cập nhật thất bại'));}}
+    ).catch(function(err){toast('Lỗi kết nối: '+err.message);});
+};
+ACT.payDelete=function(d){
+  var employee=(window.adminSalaries&&Array.isArray(window.adminSalaries.employees)?window.adminSalaries.employees:[]).filter(function(e){return String(e.id)===String(d.id)})[0];
+  var label=employee?(employee.full_name||employee.username):d.id;
+  if(!confirm('Xóa lương của nhân viên '+label+'?'))return;
+  fetch('/api/admin/salaries/',{method:'DELETE',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify({user_id:d.id}),credentials:'same-origin'})
+    .then(function(r){return r.json().then(function(data){if(!r.ok&&!data.error)data.error='Xóa thất bại ('+r.status+')';return data;});})
+    .then(function(data){
+      if(data.success){S.aPayEditId=null;loadSalaries().then(function(){render();});toast('Đã xóa lương.');}
+      else {toast('Lỗi: '+(data.error||'Xóa thất bại'));}}
+    ).catch(function(err){toast('Lỗi kết nối: '+err.message);});
+};
+ACT.refreshSalaries=function(){loadSalaries().then(function(){ if(window.S && window.S.key==='a-payroll') render(); });};
 
 /* ================= ADMIN: PRODUCTS ================= */
 S.aPc='all';
@@ -792,18 +969,29 @@ function loadBranches() {
             window.BR.forEach(function(branch){window.BM[branch.id]=branch});
             if (!window.BM[window.S.aSel]) window.S.aSel = window.BR[0] ? window.BR[0].id : null;
             if (!window.BM[window.S.br]) window.S.br = window.BR[0] ? window.BR[0].id : null;
+            return window.BR;
+        }).catch(function(error){
+            console.error('Lỗi tải danh sách chi nhánh:', error);
+            window.BR = window.BR || [];
+            window.BM = window.BM || Object.create(null);
+            return null;
         });
 }
 
 function loadUsers() {
     return fetch('/api/admin/users/', { credentials: 'same-origin' })
-        .then(r => r.json())
+        .then(function(r){return r.json().then(function(data){if(!r.ok)throw new Error(data.error||'Không tải được danh sách người dùng.');return data;});})
         .then(data => {
             if (data.users) {
                 window.USERS = data.users.map(function(u) {
                     return { id: u.id, n: u.full_name, role: u.role, br: u.branch, mail: u.email, st: u.is_active ? 'Hoạt động' : 'Tạm khóa', at: u.date_joined };
                 });
             }
+            return window.USERS||[];
+        }).catch(function(error){
+            console.error('Lỗi tải danh sách người dùng:', error);
+            window.USERS = window.USERS || [];
+            return null;
         });
 }
 
@@ -876,6 +1064,47 @@ function loadAdminReports() {
         });
 }
 
+function loadBranchStats() {
+    var days = Number(window.S && window.S.aStatsDays) === 14 ? 14 : 7;
+    return fetch('/api/admin/branch-stats/?days=' + days + '&_=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' })
+        .then(function(response) {
+            if (!response.ok) throw new Error('Không tải được số liệu chi nhánh.');
+            return response.json();
+        })
+        .then(function(data) {
+            window.adminBranchStats = data;
+            window.adminBranchStatsError = false;
+            if (window.S && window.S.key === 'a-stats') window.render();
+            return data;
+        })
+        .catch(function(error) {
+            console.error('Lỗi tải số liệu chi nhánh:', error);
+            window.adminBranchStatsError = true;
+            if (!window.adminBranchStats && window.S && window.S.key === 'a-stats') window.render();
+            return null;
+        });
+}
+
+function loadSalaries() {
+    return fetch('/api/admin/salaries/', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function(response) {
+            if (!response.ok) throw new Error('Không tải được danh sách lương.');
+            return response.json();
+        })
+        .then(function(data) {
+            window.adminSalaries = data;
+            window.adminSalariesError = false;
+            if (window.S && window.S.key === 'a-payroll') window.render();
+            return data;
+        })
+        .catch(function(error) {
+            console.error('Lỗi tải lương nhân viên:', error);
+            window.adminSalariesError = true;
+            if (!window.adminSalaries && window.S && window.S.key === 'a-payroll') window.render();
+            return null;
+        });
+}
+
 function syncAdminOrders() {
     return fetch('/api/admin/orders/', { credentials: 'same-origin' })
         .then(r => r.json())
@@ -890,7 +1119,7 @@ function syncAdminOrders() {
 }
 
 // 7. Khởi tạo dữ liệu
-Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview(), loadAdminReports()])
+Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview(), loadAdminReports(), loadBranchStats(), loadSalaries()])
     .then(() => {
         return syncAdminOrders();
     })
@@ -904,36 +1133,36 @@ Promise.all([loadBranches(), loadUsers(), loadProducts(), loadAdminOverview(), l
 
 // 8. Ghi đè các nút thao tác
 ACT.bopen = function(d) {
-    var b = BM[d.id]; var newStatus = !b.open;
+    var b = BM[d.id]; if (!b) return; var newStatus = !b.open;
     fetch('/api/admin/branches/', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({ branch_id: b.id, is_active: newStatus })
     }).then(r => r.json()).then(data => {
         if(data.success) { b.open = newStatus; toast(b.n + (b.open ? ': đã mở cửa' : ': đã đóng cửa')); render(); }
-        else { toast('Lỗi: ' + data.error); }
-    });
+        else { toast('Lỗi: ' + (data.error||'Không cập nhật được chi nhánh.')); }
+    }).catch(err => toast('Lỗi kết nối: ' + err.message));
 };
 
 ACT.accept = function(d) {
-    var b = BM[d.id]; var newStatus = !b.accepting;
+    var b = BM[d.id]; if (!b) return; var newStatus = !b.accepting;
     fetch('/api/admin/branches/', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({ branch_id: b.id, is_accepting_orders: newStatus })
     }).then(r => r.json()).then(data => {
         if(data.success) { b.accepting = newStatus; toast(b.n + (b.accepting ? ': đang nhận đơn' : ': tạm ngưng nhận đơn')); render(); }
-        else { toast('Lỗi: ' + data.error); }
-    });
+        else { toast('Lỗi: ' + (data.error||'Không cập nhật được trạng thái nhận đơn.')); }
+    }).catch(err => toast('Lỗi kết nối: ' + err.message));
 };
 
 ACT.utog = function(d) {
-    var u = USERS.filter(function(x){return x.id===d.id})[0]; var newStatus = u.st !== 'Hoạt động';
+    var u = USERS.filter(function(x){return String(x.id)===String(d.id)})[0]; if (!u) return; var newStatus = u.st !== 'Hoạt động';
     fetch('/api/admin/users/', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({ user_id: u.id, is_active: newStatus })
     }).then(r => r.json()).then(data => {
         if(data.success) { u.st = newStatus ? 'Hoạt động' : 'Tạm khóa'; toast(u.n + ': ' + u.st); render(); }
-        else { toast('Lỗi: ' + data.error); }
-    });
+        else { toast('Lỗi: ' + (data.error||'Không cập nhật được người dùng.')); }
+    }).catch(err => toast('Lỗi kết nối: ' + err.message));
 };
 
 // 9. Tự động cập nhật
@@ -944,5 +1173,9 @@ setInterval(function() {
         loadAdminReports();
     } else if (window.S && (window.S.key === 'a-ord' || window.S.key === 'a-disp')) {
         syncAdminOrders();
+    } else if (window.S && window.S.key === 'a-stats') {
+        loadBranchStats();
+    } else if (window.S && window.S.key === 'a-payroll') {
+        loadSalaries();
     }
 }, 10000);

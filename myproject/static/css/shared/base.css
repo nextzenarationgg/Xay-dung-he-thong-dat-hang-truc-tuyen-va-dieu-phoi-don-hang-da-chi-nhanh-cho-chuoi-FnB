@@ -97,6 +97,13 @@ a{color:inherit}
 .snav button.on{color:var(--side-ink);background:rgba(255,255,255,.07)}
 .snav button.on::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--foil)}
 .snav .ic{width:16px;height:16px;flex:none;opacity:.85}
+
+/* Icon sizing for buttons and other components */
+.btn .ic{width:11px;height:11px;flex:none}
+.btn.sm .ic{width:10px;height:10px;flex:none}
+.modal-close .ic{width:14px;height:14px;flex:none}
+.action-btn .ic{width:10px;height:10px;flex:none}
+
 .snav .ct{margin-left:auto;font:600 10.5px var(--f-m);background:var(--terra);color:var(--on-terra);padding:2px 6px}
 .side .tog{padding:12px 18px;display:flex;align-items:center;gap:10px;border-top:1px solid rgba(255,255,255,.14);margin-top:10px;font-size:13px}
 .cmain{padding:26px var(--gut) 80px;min-width:0}

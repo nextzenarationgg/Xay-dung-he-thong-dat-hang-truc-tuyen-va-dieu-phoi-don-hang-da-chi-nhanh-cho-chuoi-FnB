@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="{% static 'css/shared/base.css' %}?v=20261220-real-database-catalog">
 <link rel="stylesheet" href="{% static 'css/customer/customer_signin_signup.css' %}?v=20261220-real-database-catalog">
 </head>
-<body data-auth-error="{{ auth_error|default:'' }}" data-auth-tab="{{ auth_tab|default:'login' }}" data-signin-url="{% url 'customer_signin_signup' %}">
+<body data-auth-error="{{ auth_error|default:'' }}" data-auth-redirect="{{ auth_redirect|default:'' }}" data-auth-tab="{{ auth_tab|default:'login' }}" data-signin-url="{% url 'customer_signin_signup' %}">
 <div id="csrf-token" hidden>{% csrf_token %}</div>
 
 

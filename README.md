@@ -41,9 +41,9 @@ Dự án được xây dựng bằng Django và triển khai trực tuyến trê
 
 ### 4. Nhân viên giao hàng (Delivery)
 
-- Hỗ trợ quy trình tiếp nhận và xử lý đơn giao hàng.
-- Theo dõi thông tin đơn hàng được phân công.
-- Cập nhật trạng thái giao hàng theo chức năng được triển khai.
+- Tự xem và bấm **Nhận đơn** cho các đơn `Sẵn sàng giao` chưa có shipper của chi nhánh mình trong mục **Giao hàng**.
+- Theo dõi các đơn đã nhận và xác nhận hoàn tất sau khi giao xong.
+- Hệ thống tự ghi nhận thanh toán khi hoàn tất đơn COD.
 
 ### 5. Quản trị viên hệ thống (Super Admin)
 
@@ -184,6 +184,15 @@ http://127.0.0.1:8000/
 
 > Nếu dự án yêu cầu biến môi trường hoặc cấu hình database riêng, hãy thiết lập các giá trị tương ứng trước khi chạy ứng dụng.
 
+### Biến môi trường Django
+
+| Biến | Ý nghĩa | Mặc định khi phát triển |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | Khóa bí mật của Django (bắt buộc đặt khi triển khai) | khóa dev cố định |
+| `DJANGO_DEBUG` | Bật/tắt chế độ gỡ lỗi (`true`/`false`) | `true` |
+| `DJANGO_ALLOWED_HOSTS` | Danh sách host, phân tách bằng dấu phẩy | `xay-dung-he-thong-dat-hang-truc-tuyen-va.onrender.com,localhost,127.0.0.1` |
+| `DJANGO_TIME_ZONE` | Múi giờ hiển thị và tính ngày | `Asia/Ho_Chi_Minh` |
+
 ## 🛒 Đặt hàng (giai đoạn 1)
 
 Danh mục món ăn, giỏ hàng theo tài khoản khách hàng và đơn hàng được lưu bằng Django database. Sau khi cập nhật mã nguồn, chạy migration để tạo các bảng và nạp danh mục món mẫu:
@@ -195,25 +204,47 @@ python manage.py migrate
 
 Các API khách hàng hiện có:
 
-- `GET /api/products/`: danh mục món đang bán.
+- `GET /api/products/`: danh mục món đang bán, kèm `available_branches`/`total_branches` (số chi nhánh đang thực sự phục vụ được món: đang mở, đang nhận đơn, chưa quá tải, món không bị tắt và đủ nguyên liệu cho 1 phần) và bản đồ `availability` theo chi nhánh.
 - `GET /api/cart/`: giỏ hàng của tài khoản đang đăng nhập.
-- `POST /api/cart/items/<product_code>/`: thêm món; `PATCH` cập nhật số lượng; `DELETE` xóa món.
+- `POST /api/cart/items/<product_code>/`: thêm món; `PATCH` cập nhật số lượng; `DELETE` xóa món. Trả 409 nếu món đã hết ở tất cả chi nhánh đang hoạt động.
 - `GET /api/orders/`: lịch sử đơn của tài khoản đang đăng nhập.
-- `POST /api/orders/`: tạo đơn từ giỏ hàng; máy chủ tự tính giá theo danh mục trong database.
+- `POST /api/orders/`: tạo đơn từ giỏ hàng; máy chủ tự tính giá theo danh mục trong database, chặn 409 nếu có món hết ở mọi chi nhánh và điều phối + gán chi nhánh trong cùng transaction (khóa các chi nhánh ứng viên để không vượt công suất).
 - `GET /api/orders/<code>/`: xem đơn của chính tài khoản đó.
+- `POST /api/orders/<code>/cancel/`: khách tự hủy đơn đang `pending`/`confirmed` (chưa chế biến) của chính mình; đơn QR đã thanh toán hoặc đơn đã vào bếp bị từ chối 409. Hủy đơn đã giao cho chi nhánh sẽ hoàn nguyên liệu và đồng bộ lại trạng thái món; giao dịch QR đang chờ bị chuyển sang `voided`; giải phóng công suất chi nhánh/shipper.
 
 ### Tiếp nhận và xử lý đơn tại chi nhánh
 
-Đơn mới vào hộp đơn chung của các chi nhánh. Nhân viên đã được gán `BranchMembership` có thể xem đơn chờ; chi nhánh nào nhận trước sẽ được gán đơn đó. Chỉ chi nhánh đã nhận mới được chuyển trạng thái theo thứ tự `Đã xác nhận` → `Đang chuẩn bị` → `Sẵn sàng giao`. Sau đó chi nhánh chọn shipper thuộc chính chi nhánh; đơn chuyển sang `Đang giao`, rồi nhân viên xác nhận `Hoàn thành`. Các trạng thái và shipper được lưu trong database.
+Đơn mới vào hộp đơn chung của các chi nhánh. Nhân viên đã được gán `BranchMembership` có thể xem đơn chờ; chi nhánh nào nhận trước sẽ được gán đơn đó. Đơn thanh toán QR (`qr`) chỉ được nhận và hiển thị cho chi nhánh sau khi SePay xác nhận thanh toán (`payment_status = paid`); đơn COD (`cod`) được nhận ngay. Chỉ chi nhánh đã nhận mới được chuyển trạng thái theo thứ tự `Đã xác nhận` → `Đang chuẩn bị` → `Sẵn sàng giao`. Khi đơn ở trạng thái `Sẵn sàng giao`, shipper thuộc chính chi nhánh sẽ thấy đơn trong mục **Giao hàng** và tự bấm **Nhận đơn**; đơn chuyển sang `Đang giao` và gắn shipper đó (thao tác nguyên tử, shipper khác không nhận lại được). Nhân viên/quản trị chi nhánh không phân công shipper và từ bước này không được đổi trạng thái đơn nữa — chỉ shipper đã nhận đơn được xác nhận `Hoàn thành` trong tab **Giao hàng** (giao diện shipper hiển thị đơn sẵn sàng chưa có người nhận của chi nhánh và các đơn của chính mình). Các trạng thái và shipper được lưu trong database.
 
-Khi giao diện chi nhánh đang mở và tab trình duyệt hiển thị, danh sách đơn tự đồng bộ mỗi 5 giây; khi quay lại tab, giao diện kiểm tra đơn ngay.
+Khi giao diện chi nhánh đang mở và tab trình duyệt hiển thị, danh sách đơn tự đồng bộ mỗi 5 giây; khi quay lại tab, giao diện kiểm tra đơn ngay. Trong chi tiết đơn ở trạng thái `Sẵn sàng giao`, khối dưới tổng tiền chỉ hiển thị trạng thái **Shipper đang nhận đơn** (không có nút chọn/phân công shipper); đơn đang giao hiển thị **Shipper đang giao đơn** kèm thông tin shipper đã tự nhận.
 
-- `GET /api/branch/orders/`: danh sách đơn chờ chung và đơn của chi nhánh đang đăng nhập.
-- `POST /api/branch/orders/<code>/claim/`: nhận một đơn chờ; yêu cầu đăng nhập bằng tài khoản nhân viên chi nhánh.
-- `POST /api/branch/orders/<code>/status/`: chuyển đơn sang `preparing` hoặc `ready`; chỉ chi nhánh sở hữu đơn được cập nhật.
-- `POST /api/branch/orders/<code>/assign-shipper/`: gán shipper bằng `{"shipper_id": <id>}` cho đơn `ready`, sau đó chuyển đơn sang `delivering`.
+- `GET /api/branch/orders/`: danh sách đơn chờ chung (ẩn đơn QR chưa thanh toán) và đơn của chi nhánh đang đăng nhập; tài khoản `delivery` thấy các đơn `Sẵn sàng giao` chưa có shipper của chi nhánh mình cùng các đơn đã do chính mình nhận/giao.
+- `POST /api/branch/orders/<code>/claim/`: nhận một đơn chờ; yêu cầu `branch_admin`/`branch_staff` và đơn QR phải đã thanh toán. Trong cùng transaction có khóa, máy chủ kiểm tra lại chi nhánh đang bật nhận đơn, chưa quá tải (`max_capacity`), đơn nằm trong bán kính 10 km (khi cả đơn và chi nhánh có tọa độ hợp lệ), món không bị tắt và đủ nguyên liệu cho toàn bộ đơn; không đạt trả 409 kèm lý do và không trừ kho. Khi nhận thành công, hệ thống trừ nguyên liệu theo công thức và tự đồng bộ trạng thái món (`on`/`low`/`off`).
+- `POST /api/branch/orders/<code>/status/`: chuyển trạng thái đơn theo luồng; không cho lùi trạng thái hay hoàn tất đơn QR chưa thanh toán. `branch_admin`/`branch_staff` chỉ được `Đã xác nhận` → `Đang chuẩn bị` → `Sẵn sàng giao` (gọi `Hoàn thành` bị từ chối 403, kèm thông báo phân biệt đơn chưa có shipper hay đã có shipper). Tài khoản `delivery` chỉ được xác nhận hoàn tất đơn `Đang giao` có `shipper` là chính mình; khi hoàn tất đơn COD, hệ thống tự tạo phiếu thanh toán và đánh dấu đã thanh toán.
+- `POST /api/branch/orders/<code>/claim-delivery/`: tài khoản `delivery` tự nhận đơn `Sẵn sàng giao` chưa có shipper của chi nhánh mình (đơn QR phải đã thanh toán), gắn shipper và chuyển sang `Đang giao`; trả 409 nếu đơn đã có người nhận, không còn sẵn sàng hoặc shipper đang giao tối đa 3 đơn cùng lúc, 404 nếu đơn không thuộc chi nhánh.
+- `POST /api/branch/orders/<code>/cod-payment/`: xác nhận thu tiền COD cho đơn đã hoàn thành, tạo phiếu thanh toán và đánh dấu đã thanh toán.
+- `PATCH /api/branch/accepting-orders/`: bật/tắt nhận đơn của chi nhánh (chỉ `branch_admin`).
 
-Tài khoản shipper cần có role `delivery` và `BranchMembership` gắn với chi nhánh. Chưa có điều phối tự động hoặc giao diện/tài khoản shipper riêng; nhân viên chi nhánh cập nhật trạng thái hoàn tất giao. Phí giao hàng đang cố định 15.000đ. Tiền mặt khi nhận hàng được ghi nhận là phương thức thanh toán; thanh toán QR đang được tích hợp qua SePay Sandbox. MoMo và thẻ vẫn là lựa chọn mô phỏng.
+Tài khoản shipper cần có role `delivery` và `BranchMembership` gắn với chi nhánh. Phí giao hàng đang cố định 15.000đ. Phương thức thanh toán chỉ gồm COD (`cod`) và chuyển khoản QR qua SePay Sandbox (`qr`).
+
+### Quản lý nhân sự và bảng lương chi nhánh
+
+- Trên thanh điều hướng của `branch_admin`, **Quản lý thành viên** và **Lương tháng** được gộp thành một mục duy nhất **Nhân sự & lương** với **một bảng duy nhất** theo kỳ lương đang chọn: mỗi dòng là một thành viên gồm thông tin tài khoản, vai trò, số điện thoại, trạng thái hoạt động, lương cơ bản, phụ cấp/thưởng, khấu trừ, thực lĩnh, trạng thái lương/ghi chú và cột **Thao tác** dùng chung (thao tác lương + đổi vai trò/xóa). Phía trên bảng là thống kê nhân sự, thống kê quỹ lương, thanh chọn kỳ lương và nút xuất CSV. Thêm/xóa/đổi vai trò thành viên sẽ tự đồng bộ lại bảng lương của kỳ đang chọn (chỉ tính nhân viên đang hoạt động). Các đường dẫn hash cũ `#b-members`, `#b-payroll` vẫn mở mục hợp nhất này.
+- `GET /api/branch/members/`, `GET /api/branch/members/stats/`, `POST /api/branch/members/add/`, `DELETE /api/branch/members/<user_id>/remove/`, `PATCH /api/branch/members/<user_id>/role/`: chỉ `branch_admin` quản lý thành viên chi nhánh. Nếu bỏ trống mật khẩu, hệ thống tự sinh mật khẩu tạm an toàn và trả về **một lần** trong trường `temporary_password` của phản hồi tạo tài khoản (giao diện hiển thị một lần để bàn giao; mật khẩu không lưu dạng rõ và không xuất hiện ở API danh sách); luôn bảo vệ quản trị viên chi nhánh cuối cùng và không xóa shipper đang có đơn giao. Có thể khai báo `email` khi tạo thành viên để tài khoản đăng nhập được bằng email/Gmail.
+- `GET /api/branch/payroll/`, `GET /api/branch/payroll/stats/`, `POST /api/branch/payroll/upsert/`, `PATCH /api/branch/payroll/<id>/status/`, `GET /api/branch/payroll/export/`: chỉ `branch_admin`. Trạng thái bảng lương `Chờ duyệt` → `Đã duyệt` → `Đã thanh toán` (có thể từ chối và mở lại); không sửa được bảng lương đã duyệt/đã thanh toán. Thực lĩnh = lương cơ bản + phụ cấp − khấu trừ. Trên giao diện hợp nhất, nút **Cấu hình lương** mở hộp thoại thêm mới; ngay trong bảng, mỗi dòng có nút **Chốt lương** (khi chưa có bản ghi), nút **Sửa** (khi đang chờ duyệt/bị từ chối) và các nút chuyển trạng thái tương ứng.
+
+### Báo cáo thu chi tại tab Tổng quan chi nhánh
+
+- Tài khoản `branch_admin` và `branch_staff` mở tab **Tổng quan** sẽ thấy khối **Thu chi & doanh thu**: 4 thẻ KPI, biểu đồ cột SVG theo ngày (doanh thu – chi phí), biểu đồ vòng cơ cấu phương thức thanh toán (COD, QR, tiền mặt/QR tại bàn), top món bán chạy và sổ thu chi gần đây. Có thể đổi kỳ **Hôm nay / 7 ngày / 30 ngày / Tháng này** hoặc bấm **Làm mới**; số liệu tự đồng bộ khi poll tab Tổng quan (tối đa mỗi 15 giây) và sau mỗi thao tác đơn/kho.
+- `GET /api/branch/finance-report/?range=today|7d|30d|month` (mặc định `7d`, giá trị sai trả 400): chỉ `branch_admin` và `branch_staff`; tài khoản `delivery` nhận 403. Doanh thu gồm đơn giao `Hoàn thành` đã thu tiền (COD hoặc QR đã thanh toán) theo ngày tạo đơn và đơn tại bàn `Hoàn thành` & đã thanh toán theo ngày hoàn tất. Chi phí gồm phiếu nhập kho thực tế (`PurchaseLog`) và lương phân bổ theo kỳ = tổng thực lĩnh cấu hình lương hiện hành của nhân sự đang hoạt động × số ngày / 30 (làm tròn từng ngày); lợi nhuận = doanh thu − tổng chi.
+- `branch_staff` không nhận được `salary_cost`, `monthly_salary_total`, `profit`, `profit_margin`, `payroll_cost` trong chuỗi ngày và mục lương trong `expense_breakdown`; giao diện thay bằng 4 KPI **Doanh thu**, **Chi nhập hàng**, **Đơn hoàn tất**, **Giá trị TB/đơn** kèm ghi chú phân quyền. Tài khoản `delivery` vẫn chỉ thấy trang giao hàng.
+
+### Kho nguyên liệu, bàn và đặt món tại bàn
+
+- `GET|POST /api/branch/ingredients/`, `PATCH|DELETE /api/branch/ingredients/<id>/`, `POST /api/branch/inventory/save/`: `branch_admin` và `branch_staff` quản lý nguyên liệu, nhập/xuất kho; mọi dòng được kiểm tra trước khi ghi. Mỗi lần thay đổi kho hoặc công thức món, trạng thái bán của các món có công thức được đồng bộ lại theo tồn kho thực tế (đủ làm 1 phần trở lên → `on`, nếu sau khi làm 1 phần nguyên liệu còn lại ≤ mức tối thiểu → `low`, không đủ 1 phần → `off`); món được tắt thủ công vẫn có thể bị tính lại khi kho thay đổi.
+- `GET /api/branch/tables/`, `POST /api/branch/tables/`, `PATCH|DELETE /api/branch/tables/<id>/`, `POST /api/branch/tables/<id>/pay/`: quản lý bàn và thanh toán tại bàn; không xóa bàn đã có đơn/giao dịch hoặc đang có khách.
+- `GET /api/public/table/<qr_code>/`, `POST /api/public/dine-in-orders/`: khách quét QR gọi món tại bàn; số lượng mỗi món từ 1 đến 20, từ chối món ngừng bán/hết hàng, chi nhánh tạm ngưng nhận đơn hoặc đang quá tải (409), và 400 nếu thiếu nguyên liệu. Phản hồi bàn có thêm `branch_id` và `is_accepting_orders` để menu QR lọc món theo đúng chi nhánh.
+- `POST /api/branch/dine-in-orders/<id>/status/`: luồng `Chờ xử lý` → `Đang chuẩn bị` → `Đã phục vụ`, có thể hủy khi chưa thanh toán; nguyên liệu được kiểm tra và trừ một lần khi bắt đầu chuẩn bị (thiếu trả 409), hoàn lại kho nếu hủy từ `Đang chuẩn bị` và đồng bộ lại trạng thái món.
 
 ## 🌐 Triển khai trực tuyến
 
@@ -253,13 +284,15 @@ Hệ thống định hướng phân chia quyền truy cập theo các vai trò:
 
 | Vai trò | Phạm vi hoạt động |
 |---|---|
-| `customer` | Khách hàng |
-| `branch_staff` | Nhân viên chi nhánh |
-| `delivery` | Nhân viên giao hàng |
-| `branch_admin` | Quản trị viên chi nhánh |
-| `super_admin` | Quản trị viên hệ thống |
+| `customer` | Đặt hàng, giỏ hàng, xem đơn và thanh toán của chính mình |
+| `branch_staff` | Xử lý đơn của chi nhánh (nhận đơn, cập nhật trạng thái tới Sẵn sàng giao, xác nhận thu COD), kho nguyên liệu, bàn và đơn tại bàn; không phân công shipper, không quản lý nhân sự/bảng lương |
+| `delivery` | Tự nhận đơn `Sẵn sàng giao` chưa có shipper của chi nhánh mình và xác nhận hoàn tất đơn đang giao của chính mình trong tab Giao hàng |
+| `branch_admin` | Toàn quyền nghiệp vụ chi nhánh, quản lý thành viên và bảng lương chi nhánh |
+| `super_admin` | Quản lý toàn hệ thống: chi nhánh, người dùng, thống kê và lương nhân viên |
 
 Việc phân quyền giúp giới hạn quyền truy cập vào các chức năng theo vai trò và phạm vi quản lý của người dùng.
+
+Khách hàng đăng nhập tại `/customer/signin/` bằng tên đăng nhập, số điện thoại hoặc email (kể cả Gmail, không phân biệt hoa/thường). Nhân viên (`branch_staff`, `delivery`), quản trị chi nhánh (`branch_admin`) và quản trị tổng (`super_admin`) đăng nhập tại cổng nội bộ `/login/` bằng tên đăng nhập hoặc email (không phân biệt hoa/thường, tự động bỏ khoảng trắng đầu/cuối). Nếu tài khoản nội bộ đăng nhập nhầm ở trang khách hàng, hệ thống báo rõ và gợi ý chuyển sang `/login/`; tài khoản khách hàng đăng nhập nhầm ở `/login/` cũng được gợi ý sang trang đăng nhập khách hàng.
 
 ## 👥 Thành viên dự án
 
